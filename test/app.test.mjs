@@ -1,0 +1,53 @@
+// Starten mit: node --test
+process.env.TZ = 'Europe/Berlin';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+const { plan, DEF, add } = await import('../js/plan.js');
+const { sessions, readiness, clean, merged } = await import('../js/data.js');
+const { readApple } = await import('../js/apple.js');
+const g = await import('../js/google.js');
+
+test('Plan: volle Winterwoche, kein Kraft nach „Kein Gym“', () => {
+  const R = plan('2026-12-21', DEF, [], 1), all = Object.values(R.P).flat();
+  assert.equal(all.filter(x => x.t === 'k').length, 4); assert.equal(all.filter(x => x.t === 'i').length, 1);
+  assert.ok(!plan('2026-12-21', { ...DEF, off: { '2026-12-21': 1 } }, [], 1).P['2026-12-21'].some(x => x.t === 'k'));
+});
+test('Plan: in der Saison Dienstag und Donnerstag Training, Sonntag Spiel', () => {
+  const { P } = plan('2027-03-01', DEF, [], 1);
+  assert.equal(P['2027-03-02'][0].t, 'f'); assert.equal(P['2027-03-04'][0].t, 'f'); assert.equal(P['2027-03-07'][0].t, 's');
+});
+test('Apple-Export: Schritte nicht doppelt, Nickerchen ersetzt Nacht nicht', async () => {
+  const f = new File([readFileSync(new URL('./Export.zip', import.meta.url))], 'Export.zip'), { days, workouts } = await readApple(f), d = days['2026-12-20'];
+  assert.equal(d.steps, 6100); assert.equal(d.weight, 90.7); assert.equal(d.spo2, 96);
+  assert.deepEqual([d.sleep.asleep, d.sleep.deep, d.sleep.rem, d.sleep.awake, d.sleep.bed, d.sleep.up], [420, 60, 240, 10, -60, 370]);
+  assert.deepEqual([workouts[0].type, workouts[0].min, workouts[0].hr], ['Soccer', 89, 151]);
+  await assert.rejects(readApple(new File(['abc'], 'x.zip')), /Export\.zip/);
+});
+test('Google: Antworten lesen, Teilausfall melden', async () => {
+  globalThis.localStorage = { getItem: () => JSON.stringify({ t: 'x', exp: Date.now() + 1e6 }), removeItem() {} };
+  const date = { year: 2026, month: 12, day: 20 }, calls = [];
+  globalThis.fetch = async (u, o) => {
+    calls.push(u); const ok = j => ({ ok: true, json: async () => j }), no = (status) => ({ ok: false, status, json: async () => ({}) });
+    if (u.includes('/steps/')) return ok({ rollupDataPoints: JSON.parse(o.body).range.end.date.day === 21 ? [{ civilStartTime: { date }, steps: { countSum: '8430' } }] : [] });
+    if (u.includes('active-zone')) return ok({ rollupDataPoints: [{ civilStartTime: { date }, activeZoneMinutes: { sumInCardioHeartZone: '20', sumInFatBurnHeartZone: '11' } }] });
+    if (u.includes('daily-resting')) return u.includes('filter') ? no(400) : ok({ dataPoints: [{ dailyRestingHeartRate: { date, beatsPerMinute: '54' } }, { dailyRestingHeartRate: { date: { ...date, year: 2020 }, beatsPerMinute: '70' } }] });
+    if (u.includes('/weight/')) return no(403);
+    if (u.includes('/sleep/')) return ok({ dataPoints: [{ sleep: { interval: { startTime: '2026-12-19T22:00:00Z', endTime: '2026-12-20T06:00:00Z' }, stages: [{ type: 'DEEP', startTime: '2026-12-19T22:00:00Z', endTime: '2026-12-19T23:00:00Z' }], summary: { minutesAsleep: '440', stagesSummary: [{ type: 'DEEP', minutes: '60' }, { type: 'AWAKE', minutes: '40' }] } } }] });
+    if (u.includes('/exercise/')) return ok({ dataPoints: [{ exercise: { interval: { startTime: '2026-12-20T17:00:00Z', endTime: '2026-12-20T18:10:00Z' }, exerciseType: 'STRENGTH_TRAINING', activeDuration: '3900s', metricsSummary: { averageHeartRateBeatsPerMinute: '118' } } }] });
+    return ok({});
+  };
+  const r = await g.sync('2026-12-01', '2026-12-20'), d = r.days['2026-12-20'];
+  assert.deepEqual([d.steps, d.azm, d.rhr, d.sleep.asleep, d.sleep.bed, d.sleep.up, d.sleep.seg[0]], [8430, 31, 54, 440, -60, 420, ['deep', -60, 60]]);
+  assert.deepEqual(Object.keys(r.days), ['2026-12-20']); assert.deepEqual(r.failed, ['Gewicht']); assert.equal(r.workouts[0].min, 65);
+  const S = clean({ google: r, apple: { days: {}, workouts: [{ ...r.workouts[0], id: 'a1', start: r.workouts[0].start + 6e4 }] } });
+  assert.equal(sessions(S).length, 1);
+  assert.equal(sessions(clean({ ...S, log: [{ id: '1', d: '2026-12-20', t: 'k', min: 70 }] })).length, 1);
+});
+test('Erholung: schlechte HRV und hoher Puls heißt Pause', () => {
+  const days = {}; for (let i = 1; i < 20; i++) days[add('2026-12-22', -i)] = { hrv: 60 + i % 5, rhr: 54, sleep: { asleep: 450 } };
+  assert.equal(readiness(days, '2026-12-22').v, null);
+  assert.equal(readiness({ ...days, '2026-12-22': { hrv: 63, rhr: 54, sleep: { asleep: 450 } } }, '2026-12-22').v, 1);
+  assert.equal(readiness({ ...days, '2026-12-22': { hrv: 40, rhr: 60, sleep: { asleep: 450 } } }, '2026-12-22').v, 0);
+});
+test('Kaputte Sicherung wird bereinigt', () => { const S = clean({ log: [{ id: 'x', d: 'morgen', t: 'k' }, null], google: { days: { foo: {} } } }); assert.equal(S.log.length, 0); assert.deepEqual(merged(S), {}); });

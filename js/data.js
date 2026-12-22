@@ -1,0 +1,72 @@
+import { DEF, N, add, iso } from './plan.js';
+
+const KEY = 'fit.v1';
+export const empty = () => ({ set: structuredClone(DEF), log: [], hidden: [], google: { days: {}, workouts: [], at: null }, apple: { days: {}, workouts: [], at: null } });
+const isDay = s => /^\d{4}-\d\d-\d\d$/.test(s);
+
+// Gilt für den Speicher und für importierte Sicherungen, die auch kaputt oder fremd sein können.
+export function clean(raw) {
+  const e = empty(), src = s => ({
+    days: Object.fromEntries(Object.entries(s?.days || {}).filter(([d, v]) => isDay(d) && v && typeof v === 'object')),
+    workouts: (Array.isArray(s?.workouts) ? s.workouts : []).filter(w => w && isDay(w.d) && w.id), at: +s?.at || null });
+  return {
+    set: { ...e.set, ...(raw?.set || {}) },
+    log: (Array.isArray(raw?.log) ? raw.log : []).filter(x => x?.id && isDay(x.d) && N[x.t]).map(x => ({ ...x, min: +x.min || 0, sets: Array.isArray(x.sets) ? x.sets : [] })),
+    hidden: Array.isArray(raw?.hidden) ? raw.hidden : [], google: src(raw?.google), apple: src(raw?.apple) };
+}
+export function load() {
+  const s = localStorage.getItem(KEY);
+  if (!s) return empty();
+  try { return clean(JSON.parse(s)); } catch { localStorage.setItem(KEY + '.defekt', s); return empty(); }
+}
+export function save(S) {
+  // Der minutengenaue Schlafverlauf wird nur für die letzten zwei Wochen angezeigt.
+  const old = add(iso(new Date()), -14);
+  for (const s of [S.google, S.apple]) for (const d in s.days) if (d < old && s.days[d].sleep?.seg) delete s.days[d].sleep.seg;
+  localStorage.setItem(KEY, JSON.stringify(S));
+}
+
+// Fitbit gewinnt, Apple füllt Lücken.
+export function merged(S) {
+  const o = {};
+  for (const s of [S.apple, S.google]) for (const d in s.days) o[d] = { ...o[d], ...s.days[d] };
+  return o;
+}
+
+const KIND = [[/SOCCER|FOOTBALL/i, 'f'], [/STRENGTH|WEIGHT|POWERLIFT|CORE/i, 'k'], [/HIIT|INTERVAL|TABATA/i, 'i'], [/RUN|TREADMILL|BIK|CYCL|ELLIPT|ROW|SWIM|STAIR/i, 'z']];
+export function kindOf(w, set) {
+  if (/WALK/i.test(w.type)) return null;
+  const t = KIND.find(([r]) => r.test(w.type))?.[1] || null;
+  if (t === 'z' && w.hr > set.hf * .8) return 'i';
+  return t === 'f' && w.d >= set.sp && new Date(w.d + 'T12:00').getDay() === set.match ? 's' : t;
+}
+// Eigene Einträge plus aufgezeichnete Workouts, ohne Doppelte.
+export function sessions(S) {
+  const ball = t => t === 's' ? 'f' : t, used = new Set([...S.hidden, ...S.log.map(x => x.wid).filter(Boolean)]);
+  const near = (a, b) => Math.abs(a.start - b.start) < 10 * 6e4;
+  const rec = [...S.google.workouts.map(w => ({ ...w, from: 'Fitbit' })), ...S.apple.workouts.filter(a => !S.google.workouts.some(g => near(a, g))).map(w => ({ ...w, from: 'Apple' }))];
+  const auto = rec.filter(w => !used.has(w.id)).map(w => ({ id: w.id, d: w.d, t: kindOf(w, S.set), min: w.min, hr: w.hr, kcal: w.kcal, foc: null, sets: [], from: w.from }))
+    .filter(x => x.t && x.min >= 10 && !S.log.some(y => y.d === x.d && ball(y.t) === ball(x.t)));
+  return [...S.log, ...auto];
+}
+
+export const val = (day, k) => { const v = k === 'sleep' ? day?.sleep?.asleep : day?.[k]; return Number.isFinite(v) ? v : null; };
+export const span = (days, k, end, n) => Array.from({ length: n }, (_, i) => val(days[add(end, i - n + 1)], k));
+export const mean = a => { const b = a.filter(v => v != null); return b.length ? b.reduce((x, y) => x + y, 0) / b.length : null; };
+
+// Faustregel: heutige Werte gegen den eigenen Schnitt. v: 1 = hart geht, .5 = locker, 0 = Pause, null = zu wenig Daten.
+export function readiness(days, today) {
+  const why = [], y = add(today, -1), base = (k, n) => span(days, k, y, n).filter(v => v != null), now = k => val(days[today], k);
+  let known = 0, bad = 0;
+  const h = base('hrv', 28), r = base('rhr', 28), s = base('sleep', 14);
+  if (now('hrv') != null && h.length >= 7) {
+    known++; const m = mean(h), sd = Math.sqrt(mean(h.map(v => (v - m) ** 2)));
+    if (now('hrv') < m - Math.max(sd, m * .05)) { bad++; why.push('Deine HRV liegt unter deinem normalen Bereich.'); }
+  }
+  if (now('rhr') != null && r.length >= 7) { known++; if (now('rhr') >= mean(r) + 3) { bad++; why.push('Dein Ruhepuls ist höher als sonst.'); } }
+  if (now('sleep') != null) { known++; if (now('sleep') < 360 || (s.length >= 7 && now('sleep') < mean(s) - 75)) { bad++; why.push('Du hast deutlich weniger geschlafen als sonst.'); } }
+  if (!known || (h.length < 7 && r.length < 7)) return { v: null, why: [] };
+  return { v: bad >= 2 ? 0 : bad ? .5 : 1, why: bad ? why : ['Deine Erholungswerte sind im normalen Bereich.'] };
+}
+// Geschätztes Maximum für eine Wiederholung (Epley).
+export const e1rm = x => x.kg * (x.reps > 1 ? 1 + x.reps / 30 : 1);
