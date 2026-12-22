@@ -1,7 +1,7 @@
 import { DEF, N, add, iso } from './plan.js';
 
 const KEY = 'fit.v1';
-export const empty = () => ({ set: structuredClone(DEF), log: [], hidden: [], google: { days: {}, workouts: [], at: null }, apple: { days: {}, workouts: [], at: null } });
+export const empty = () => ({ set: structuredClone(DEF), log: [], del: {}, seen: '', google: { days: {}, workouts: [], at: null }, apple: { days: {}, workouts: [], at: null } });
 const isDay = s => /^\d{4}-\d\d-\d\d$/.test(s);
 
 // Gilt für den Speicher und für importierte Sicherungen, die auch kaputt oder fremd sein können.
@@ -12,19 +12,21 @@ export function clean(raw) {
   return {
     set: { ...e.set, ...(raw?.set || {}) },
     log: (Array.isArray(raw?.log) ? raw.log : []).filter(x => x?.id && isDay(x.d) && N[x.t]).map(x => ({ ...x, min: +x.min || 0, sets: Array.isArray(x.sets) ? x.sets : [] })),
-    hidden: Array.isArray(raw?.hidden) ? raw.hidden : [], google: src(raw?.google), apple: src(raw?.apple) };
+    seen: String(raw?.seen || ''),
+    del: Object.fromEntries([...(Array.isArray(raw?.hidden) ? raw.hidden : []).map(id => [id, 1]), ...Object.entries(raw?.del || {}).filter(x => Number.isFinite(x[1]))]), google: src(raw?.google), apple: src(raw?.apple) };
 }
 export function load() {
   const s = localStorage.getItem(KEY);
   if (!s) return empty();
   try { return clean(JSON.parse(s)); } catch { localStorage.setItem(KEY + '.defekt', s); return empty(); }
 }
-export function save(S) {
+export function prune(S) {
   // Der minutengenaue Schlafverlauf wird nur für die letzten zwei Wochen angezeigt.
   const old = add(iso(new Date()), -14);
   for (const s of [S.google, S.apple]) for (const d in s.days) if (d < old && s.days[d].sleep?.seg) delete s.days[d].sleep.seg;
-  localStorage.setItem(KEY, JSON.stringify(S));
+  return S;
 }
+export const save = S => localStorage.setItem(KEY, JSON.stringify(prune(S)));
 
 // Fitbit gewinnt, Apple füllt Lücken.
 export function merged(S) {
@@ -42,7 +44,7 @@ export function kindOf(w, set) {
 }
 // Eigene Einträge plus aufgezeichnete Workouts, ohne Doppelte.
 export function sessions(S) {
-  const ball = t => t === 's' ? 'f' : t, used = new Set([...S.hidden, ...S.log.map(x => x.wid).filter(Boolean)]);
+  const ball = t => t === 's' ? 'f' : t, used = new Set([...Object.keys(S.del).filter(k => S.del[k] > 0), ...S.log.map(x => x.wid).filter(Boolean)]);
   const near = (a, b) => Math.abs(a.start - b.start) < 10 * 6e4;
   const rec = [...S.google.workouts.map(w => ({ ...w, from: 'Fitbit' })), ...S.apple.workouts.filter(a => !S.google.workouts.some(g => near(a, g))).map(w => ({ ...w, from: 'Apple' }))];
   const auto = rec.filter(w => !used.has(w.id)).map(w => ({ id: w.id, d: w.d, t: kindOf(w, S.set), min: w.min, hr: w.hr, kcal: w.kcal, foc: null, sets: [], from: w.from }))
