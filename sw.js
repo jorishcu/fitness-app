@@ -1,5 +1,5 @@
 // Erst das Netz, damit Änderungen sofort ankommen. Ohne Empfang läuft die App aus dem Zwischenspeicher.
-const C = 'fitness', F = ['./', 'app.css', 'js/app.js', 'js/plan.js', 'js/data.js', 'js/charts.js', 'js/google.js', 'js/apple.js', 'js/cloud.js', 'js/demo.js', 'manifest.webmanifest', 'icons/icon-192.png'];
+const C = 'fitness', F = ['./', 'app.css', 'js/app.js', 'js/plan.js', 'js/data.js', 'js/charts.js', 'js/google.js', 'js/apple.js', 'js/cloud.js', 'js/tiles.js', 'js/demo.js', 'fonts/onest.woff2', 'manifest.webmanifest', 'icons/icon-192.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(C).then(c => c.addAll(F)).then(() => self.skipWaiting())));
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || !e.request.url.startsWith(self.registration.scope)) return;

@@ -61,3 +61,9 @@ test('Abgleich: neuere Fassung gewinnt, Gelöschtes bleibt weg, Wiederhergestell
 test('Kurzbefehl: ISO- und deutsche Datumsformate, deutsche Zahlen', () => {
   assert.deepEqual(readShortcut('Schritte\n2026-12-21T00:00:00+01:00\n2026-12-22T00:00:00+01:00\n8.430\n5209\nGewicht\n21. Dez. 2026 um 08:10\n88,3 kg\nRuhepuls\n22.12.2026, 00:00\n\n'), { '2026-12-21': { steps: 8430, weight: 88.3 }, '2026-12-22': { steps: 5209 } });
 });
+const { layout, TILES } = await import('../js/tiles.js');
+test('Kacheln: Startanordnung, neue Kacheln erscheinen ausgeblendet, Unfug fliegt raus', () => {
+  assert.ok(layout(null).filter(x => x.on).length > 5);
+  const T = layout([{ k: 'steps', s: 'breit', c: 'rosa', on: true }, { k: 'steps', on: true }, { k: 'x' }, { k: 'load', s: 'klein', c: '"><b>', on: true }]);
+  assert.equal(T.length, Object.keys(TILES).length); assert.deepEqual(T[0], { k: 'steps', s: 'breit', c: 'rosa', on: true }); assert.deepEqual([T[1].s, T[1].c], ['gross', 'hell']); assert.equal(T.filter(x => x.on).length, 2);
+});
