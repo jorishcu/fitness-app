@@ -51,3 +51,19 @@ test('Erholung: schlechte HRV und hoher Puls heißt Pause', () => {
   assert.equal(readiness({ ...days, '2026-12-22': { hrv: 40, rhr: 60, sleep: { asleep: 450 } } }, '2026-12-22').v, 0);
 });
 test('Kaputte Sicherung wird bereinigt', () => { const S = clean({ log: [{ id: 'x', d: 'morgen', t: 'k' }, null], google: { days: { foo: {} } } }); assert.equal(S.log.length, 0); assert.deepEqual(merged(S), {}); });
+const { merge, canon, readShortcut } = await import('../js/cloud.js');
+test('Abgleich: neuere Fassung gewinnt, Gelöschtes bleibt weg, Wiederhergestelltes kommt zurück', () => {
+  const x = (id, u, min = 60) => ({ id, d: '2026-12-20', t: 'k', min, u }), a = clean({ log: [x('1', 5, 50), x('2', 1), x('4', 30)], del: { 4: -30 }, set: { u: 2, steps: 1 } }), b = clean({ log: [x('1', 9, 70), x('3', 1)], del: { 2: 10, 4: 20 }, set: { u: 3, steps: 2 } });
+  const m = merge(a, b), l = Object.fromEntries(m.log.map(y => [y.id, y.min]));
+  assert.deepEqual(l, { 1: 70, 3: 60, 4: 60 }); assert.equal(m.set.steps, 2);
+  assert.equal(canon(m), canon(merge(b, a))); assert.equal(canon(m), canon(clean(JSON.parse(canon(m)))));
+});
+test('Kurzbefehl: ISO- und deutsche Datumsformate, deutsche Zahlen', () => {
+  assert.deepEqual(readShortcut('Schritte\n2026-12-21T00:00:00+01:00\n2026-12-22T00:00:00+01:00\n8.430\n5209\nGewicht\n21. Dez. 2026 um 08:10\n88,3 kg\nRuhepuls\n22.12.2026, 00:00\n\n'), { '2026-12-21': { steps: 8430, weight: 88.3 }, '2026-12-22': { steps: 5209 } });
+});
+const { layout, TILES } = await import('../js/tiles.js');
+test('Kacheln: Startanordnung, neue Kacheln erscheinen ausgeblendet, Unfug fliegt raus', () => {
+  assert.ok(layout(null).filter(x => x.on).length > 5);
+  const T = layout([{ k: 'steps', s: 'breit', c: 'rosa', on: true }, { k: 'steps', on: true }, { k: 'x' }, { k: 'load', s: 'klein', c: '"><b>', on: true }]);
+  assert.equal(T.length, Object.keys(TILES).length); assert.deepEqual(T[0], { k: 'steps', s: 'breit', c: 'rosa', on: true }); assert.deepEqual([T[1].s, T[1].c], ['gross', 'hell']); assert.equal(T.filter(x => x.on).length, 2);
+});

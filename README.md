@@ -6,7 +6,7 @@ Persönliche Web-App für Training, Schlaf, Schritte und Erholung. Läuft auf Ha
 
 | Bereich | Was du dort findest |
 | --- | --- |
-| Heute | Vorschlag für heute, Belastung und Erholung der Woche, aktuelle Werte |
+| Heute | Kacheln mit frei wählbarer Farbe, Größe und Reihenfolge |
 | Training | Wochenplan, Einheiten mit Übungen und Gewichten, Kraftwerte, Minuten pro Woche |
 | Schlaf | Letzte Nacht mit Phasen, 14 Nächte, Schlafzeiten |
 | Verlauf | Jeder Messwert über Woche, Monat, 3 Monate oder Jahr |
@@ -14,14 +14,16 @@ Persönliche Web-App für Training, Schlaf, Schritte und Erholung. Läuft auf Ha
 
 ## Wo die Daten liegen
 
-Nur im Browser des jeweiligen Geräts. Dieses Repository ist öffentlich und enthält **keine** Gesundheitsdaten. Lade hier nie eine Sicherung oder einen Apple-Health-Export hoch.
+Im Browser des jeweiligen Geräts. Wer den Abgleich einschaltet, speichert zusätzlich in einem eigenen privaten Repository (`fitness-daten`). Öffentliche Repositorys lehnt die App ab. Dieses Repository ist öffentlich und enthält **keine** Gesundheitsdaten. Lade hier nie eine Sicherung oder einen Apple-Health-Export hoch.
 
 ## Aufbau
 
 - `js/plan.js`: Trainingslogik aus dem ersten Dashboard
 - `js/google.js`: Fitbit-Daten aus der Google Health API
 - `js/apple.js`: liest den Export aus Apple Health
+- `js/cloud.js`: Abgleich zwischen Geräten, Werte aus dem iPhone-Kurzbefehl
 - `js/data.js`: Speicher, Zusammenführen der Quellen, Erholungsregel
+- `js/tiles.js`: welche Kacheln es gibt und ihre Startanordnung
 - `js/charts.js`, `js/app.js`, `app.css`: Oberfläche
 
 Kein Build-Schritt. Lokal starten mit `python3 -m http.server`, Tests mit `node --test`.

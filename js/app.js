@@ -3,10 +3,12 @@ import { load, save, clean, merged, sessions, readiness, val, span, mean, e1rm }
 import { chart, spark, night, clock, esc, STG } from './charts.js';
 import { login, takeLogin, token, forget, sync, home } from './google.js';
 import { readApple } from './apple.js';
+import { link, unlink, connect, cloudSync, merge } from './cloud.js';
+import { COLORS, SIZES, TILES, layout } from './tiles.js';
 import { demo } from './demo.js';
 
 const $ = q => document.querySelector(q), now = () => iso(new Date());
-let S = load(), isDemo = false, view = 'heute', metric = 'steps', range = 30, sel = null, exSel = null, busy = '', edit = null, t0;
+let S = load(), isDemo = false, view = 'heute', metric = 'steps', range = 30, sel = null, exSel = null, busy = '', edit = null, t0, tc, syncing = false, editing = false;
 const FOC = ['Unterkörper', 'Oberkörper', 'Ganzkörper'], PH = ['Winterpause', 'Vorbereitung', 'Saison'];
 const EX = {
   Unterkörper: [['Kniebeuge', 4, 6], ['Rumänisches Kreuzheben', 3, 8], ['Bulgarische Kniebeuge', 3, 8], ['Nordic Curls', 3, 5], ['Wadenheben', 3, 12]],
@@ -20,7 +22,18 @@ const M = {
 const TY = [['z', 'Zone 2'], ['k', 'Kraft'], ['f', 'Fußball'], ['i', 'Intervalle']], cls = t => t === 's' ? 'f' : t;
 
 const say = (t, undo) => { const e = $('#stat'); clearTimeout(t0); e.textContent = t; if (undo) { const b = document.createElement('button'); b.textContent = 'Rückgängig'; b.onclick = () => { e.textContent = ''; undo(); }; e.append(b); } if (t) t0 = setTimeout(() => e.textContent = '', 8000); };
-const put = f => { f(S); if (!isDemo) try { save(S); } catch { say('Der Speicher ist voll. Das wurde nicht gesichert.'); } draw(); };
+const put = f => { f(S); if (!isDemo) try { save(S); } catch { say('Der Speicher ist voll. Das wurde nicht gesichert.'); } draw(); later(); };
+const setS = f => put(s => { f(s.set); s.set.u = Date.now(); });
+const later = () => { clearTimeout(tc); if (link() && !isDemo) tc = setTimeout(cloud, 3000); };
+async function cloud(loud) {
+  if (!link() || isDemo || syncing) return; clearTimeout(tc); syncing = true;
+  try {
+    const sent = JSON.stringify(S), M = await cloudSync(structuredClone(S)); if (isDemo) return;
+    const changed = JSON.stringify(S) !== sent; S = merge(S, M); save(S); if (changed) later();
+    if (!$('#sheet').open && !document.activeElement?.closest('main form')) draw(); if (loud) say('Abgeglichen.');
+  } catch (e) { say('Abgleich fehlgeschlagen. ' + (e.status || e instanceof SyntaxError ? e.message : 'Prüf dein Internet. Deine Einträge sind auf diesem Gerät gesichert.')); }
+  finally { syncing = false; }
+}
 
 /* ---------- Heute ---------- */
 const pulse = (a, b) => `Puls ${Math.round(S.set.hf * a)} bis ${Math.round(S.set.hf * b)}`;
@@ -30,44 +43,91 @@ function ctx() {
   return { t, D, L, r, own, v, R: plan(t, S.set, L, v), src: own ? 'du' : 'fitbit' };
 }
 const agoTxt = ms => { const m = Math.round((Date.now() - ms) / 6e4); return m < 1 ? 'gerade eben' : m < 60 ? `vor ${m} min` : m < 1440 ? `vor ${Math.round(m / 60)} h` : 'am ' + fmt(iso(new Date(ms))); };
-const syncBar = () => `<div class="sync"><span>${busy || (S.google.at ? 'Fitbit aktualisiert ' + agoTxt(S.google.at) : S.apple.at ? 'Apple Health eingelesen ' + agoTxt(S.apple.at) : 'Noch keine Daten verbunden')}</span>${busy ? '' : S.set.client ? '<button data-a="sync">Aktualisieren</button>' : isDemo ? '' : '<button data-a="go" data-v="mehr">Verbinden</button>'}</div>`;
+const RING = { k: 'Kraft', z: 'Ausdauer', i: 'Ausdauer', f: 'Fußball', s: 'Fußball' }, INFO = {
+  steps: 'Alle Schritte des Tages.', sleep: 'Zeit, die du wirklich geschlafen hast, ohne Wachphasen.', rhr: 'Herzschläge pro Minute in völliger Ruhe. Bei guter Ausdauer sinkt er über Monate. Liegt er plötzlich 3 oder mehr über deinem Schnitt, bist du oft müde oder wirst krank.',
+  hrv: 'Herzfrequenzvariabilität: wie stark die Abstände zwischen deinen Herzschlägen schwanken, im Schlaf gemessen. Liegt sie über deinem Schnitt, bist du meist gut erholt. Vergleich sie nur mit dir selbst.',
+  azm: 'Minuten mit deutlich erhöhtem Puls. Anstrengende Minuten zählen doppelt.', kcal: 'Kalorien, die du durch Bewegung verbraucht hast.', km: 'Zurückgelegte Strecke.', weight: 'Dein eingetragenes oder gewogenes Gewicht.', vo2: 'Geschätzte Ausdauer: wie viel Sauerstoff dein Körper bei voller Belastung nutzen kann. Ändert sich nur langsam.', spo2: 'Sauerstoffsättigung im Blut, im Schlaf gemessen.', resp: 'Atemzüge pro Minute im Schlaf.' };
+const soft = s => esc(s).replace(/(Unter|Ober|Ganz)körper/, '$1&shy;körper').replace('Fußballtraining', 'Fußball&shy;training');
+const best = () => { const o = {}; for (const x of S.log) for (const s of x.sets) if (s.kg > 0 && s.reps > 0) { const q = o[s.ex] ??= {}; q[x.d] = Math.max(q[x.d] || 0, e1rm(s)); } return o; };
+const topEx = o => Object.keys(o).sort((a, b) => Object.keys(o[b]).length - Object.keys(o[a]).length);
+
+/* Kleine Grafiken in den Kacheln: nur Vordergrundfarbe, damit jede Kachelfarbe passt. */
+const bars = (v, goal) => { const m = Math.max(goal || 0, ...v.map(q => q || 0)); return `<div class="vb" aria-hidden="true">${v.map((q, i) => `<i class="${i === v.length - 1 ? 'on' : ''}" style="height:${q ? Math.max(8, q / m * 100) : 4}%"></i>`).join('')}</div>`; };
+const pills = p => `<div class="vp" aria-hidden="true">${Array.from({ length: 10 }, (_, i) => `<i class="${p * 10 >= i + .95 ? 'on' : ''}"></i>`).join('')}</div>`;
+const line = v => { const b = v.filter(q => q != null); if (b.length < 2) return '<div class="vl"></div>'; const lo = Math.min(...b), d = Math.max(...b) - lo || 1, p = v.map((q, i) => q == null ? null : [i / (v.length - 1) * 100, 92 - (q - lo) / d * 84]).filter(Boolean); return `<svg class="vl" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M${p.map((q, i) => i ? `C${(p[i - 1][0] + q[0]) / 2} ${p[i - 1][1]} ${(p[i - 1][0] + q[0]) / 2} ${q[1]} ${q[0]} ${q[1]}` : q.join(' ')).join('')}"/></svg>`; };
+const big = s => { const m = s.match(/^([\d.,]+)\s?(.*)$/); return m && !/^h /.test(m[2]) ? `<strong>${m[1]}${m[2] ? `<small>${m[2]}</small>` : ''}</strong>` : `<strong>${s}</strong>`; };
 
 function week(c) {
-  const { R, D, t, L } = c, W = R.W, mins = d => L.filter(x => x.d === d).reduce((a, x) => a + x.min, 0) + R.P[d].reduce((a, x) => a + (x.min || 90), 0), top = Math.max(120, ...W.map(mins)), low = 600, s = sel && W.includes(sel) ? sel : t;
-  const words = d => [...L.filter(x => x.d === d).map(x => `${lab(x)}, ${x.min} min geschafft`), ...R.P[d].map(x => `${lab(x)} geplant`)];
-  const line = d => { const a = words(d), z = val(D[d], 'sleep'); return `<b>${WL[wd(d)]}</b> ${esc(a.length ? a.join('; ') : d < t ? 'Kein Training' : 'Trainingsfrei')}. ${z ? hm(z) + ' geschlafen.' : ''}`; };
-  return `<section><h2>Belastung und Erholung</h2><div class="wk">${W.map(d => { const z = val(D[d], 'sleep');
-    return `<button data-a="day" data-v="${d}" aria-pressed="${d === s}" aria-label="${esc(line(d).replace(/<[^>]+>/g, ''))}" class="${d === t ? 'now' : ''}"><span class="up">${[...L.filter(x => x.d === d).map(x => `<i class="${cls(x.t)}" style="height:${x.min / top * 100}%"></i>`), ...R.P[d].map(x => `<i class="${cls(x.t)} plan" style="height:${(x.min || 90) / top * 100}%"></i>`)].join('')}</span><b>${WD[wd(d)]}</b><span class="dn"><i style="height:${Math.min(1, (z || 0) / low) * 100}%"></i><em style="top:${S.set.sleep / low * 100}%"></em></span></button>`; }).join('')}</div>
-    <p class="wkt" aria-live="polite">${line(s)}</p><ul class="leg">${TY.filter(([k]) => W.some(d => [...R.P[d], ...L.filter(x => x.d === d)].some(x => cls(x.t) === k))).map(([k, n]) => `<li><i class="${k}"></i>${n}</li>`).join('')}<li><i class="pl"></i>geplant</li><li><i class="s"></i>Schlaf, Strich = Ziel</li></ul></section>`;
+  const { R, D, t, L } = c, W = R.W, mins = d => L.filter(x => x.d === d).reduce((a, x) => a + x.min, 0) + R.P[d].reduce((a, x) => a + (x.min || 90), 0), top = Math.max(120, ...W.map(mins)), s = sel && W.includes(sel) ? sel : t;
+  const say1 = d => { const a = [...L.filter(x => x.d === d).map(x => `${lab(x)} geschafft`), ...R.P[d].map(x => `${lab(x)} geplant`)], z = val(D[d], 'sleep'); return `<b>${WL[wd(d)]}:</b> ${esc(a.length ? a.join(', ') : d < t ? 'kein Training' : 'frei')}${z ? `, ${hm(z)} Schlaf` : ''}`; };
+  return `<h2>Belastung und Erholung</h2><div class="wk">${W.map(d => { const z = val(D[d], 'sleep'); return `<button data-a="day" data-v="${d}" aria-pressed="${d === s}" aria-label="${esc(say1(d).replace(/<[^>]+>/g, ''))}"><span class="up">${L.filter(x => x.d === d).map(x => `<i style="height:${x.min / top * 100}%"></i>`).join('')}${R.P[d].map(x => `<i class="plan" style="height:${(x.min || 90) / top * 100}%"></i>`).join('')}</span><b>${WD[wd(d)]}</b><span class="dn"><i style="height:${Math.min(1, (z || 0) / 600) * 100}%"></i></span></button>`; }).join('')}</div><p class="wkt" aria-live="polite">${say1(s)}</p><p class="key">Training oben, Schlaf unten</p>`;
+}
+// Inhalt einer Kachel: [HTML, Aktion beim Antippen, Wert dazu]
+function face(k, s, c) {
+  const { t, R, D, L, own } = c;
+  if (M[k]) {
+    const [n, , f, type] = M[k], a = span(D, k, t, s === 'gross' ? 14 : 7), i = span(D, k, t, 14).findLastIndex(v => v != null), all = span(D, k, t, 14), v = all[i], goal = k === 'steps' ? S.set.steps : k === 'sleep' ? S.set.sleep : null;
+    const go = k === 'sleep' ? ['go', 'schlaf'] : ['metric', k], when = i < 0 || i === 13 ? '' : i === 12 ? 'gestern' : fmt(add(t, i - 13));
+    if (v == null) return [`<h2>${n}</h2><p class="none">Noch keine Werte</p>`, ...go];
+    const viz = s === 'flach' ? '' : k === 'steps' && s === 'klein' ? pills(v / goal) : type === 'bar' ? bars(a, goal) : line(s === 'klein' ? all.slice(-10) : all), m = mean(all.slice(0, i));
+    return [`<h2>${n}${when ? `<small>${when}</small>` : ''}</h2>${viz}${big(f(v))}${s === 'gross' ? `<p>${m == null ? '' : `Dein Schnitt: ${f(m)}`}${goal ? `. Ziel: ${f(goal)}` : ''}</p>` : ''}`, ...go];
+  }
+  if (k === 'training') {
+    const td = R.P[t], x = td[0], dn = L.filter(y => y.d === t), rs = why(t, S.set, L, c.v, R, c.src);
+    if (!x) return [`<h2>Heute</h2>${s === 'gross' ? `<ul>${rs.map(y => `<li>${esc(y)}</li>`).join('')}</ul>` : ''}<div class="ttl"><strong>${dn.length ? 'Geschafft' : 'Pause'}</strong><button class="rnd" data-a="log" aria-label="Training eintragen"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button></div>`, 'today'];
+    const cnt = x.t === 'k' ? `${R.c.k} von ${R.t.k}` : x.t === 'z' ? `noch ${R.t.z - R.c.z} min` : x.t === 'i' ? `${R.c.i} von ${R.t.i}` : '';
+    return [`<h2>${RING[x.t]}, ${x.min || 90} min${s !== 'klein' ? `<small>${cnt}</small>` : ''}</h2>${s === 'gross' ? `<ul>${rs.map(y => `<li>${esc(y)}</li>`).join('')}</ul>` : ''}<div class="ttl"><strong>${soft(x.t === 'z' ? 'Zone 2' : lab(x))}</strong><button class="rnd" data-a="done" data-v="0" aria-label="${esc(lab(x))} erledigt"><svg viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></button></div>${td[1] && s !== 'klein' ? `<p>Danach ${esc(lab(td[1]))}</p>` : ''}`, 'today'];
+  }
+  if (k === 'load') return [week(c)];
+  if (k === 'feel') return [`<fieldset class="feel"><legend class="${s === 'flach' ? 'vh' : ''}">Wie fühlst du dich heute?</legend>${[[2, 'Frisch'], [1, 'Normal'], [0, 'Platt']].map(([n, l]) => `<label><input type="radio" name="feel" value="${n}" ${own && S.set.feel.v === n ? 'checked' : ''}><span>${l}</span></label>`).join('')}</fieldset>`];
+  if (k === 'ball') {
+    const nx = [[S.set.fb, 'Fußball in'], [S.set.sp, 'Erstes Spiel in']].find(x => x[0] > t);
+    if (nx) { const n = diff(t, nx[0]); return [`<h2>${nx[1]}</h2><strong>${n}<small>${n === 1 ? 'Tag' : 'Tagen'}</small></strong>`, 'go', 'training']; }
+    let d = t; for (let i = 0; i < 8 && !(S.set.days.includes(wd(d)) || wd(d) === S.set.match); i++) d = add(d, 1);
+    return [`<h2>${wd(d) === S.set.match ? 'Nächstes Spiel' : 'Nächstes Training'}</h2><strong>${d === t ? 'Heute' : WL[wd(d)]}</strong>`, 'go', 'training'];
+  }
+  const o = best(), ex = o[exSel] ? exSel : topEx(o)[0]; if (!ex) return ['<h2>Kraftwert</h2><p class="none">Trag Gewichte ein, dann siehst du hier deinen Fortschritt</p>', 'go', 'training'];
+  const v = Object.keys(o[ex]).sort().map(d => o[ex][d]);
+  return [`<h2>${esc(ex)}</h2>${s === 'flach' ? '' : line(v.slice(-12))}<strong>${de(v.at(-1))}<small>kg</small></strong>${s === 'gross' ? '<p>Geschätztes Gewicht, das du genau einmal schaffst.</p>' : ''}`, 'go', 'training'];
+}
+const themeSeg = () => `<fieldset class="seg"><legend>Aussehen</legend>${[['auto', 'Automatisch'], ['light', 'Hell'], ['dark', 'Dunkel']].map(([v, l]) => `<label><input type="radio" name="theme" value="${v}" ${(S.set.theme || 'auto') === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</fieldset>`;
+function heute(c) {
+  const T = layout(S.set.tiles), on = T.filter(x => x.on), off = T.filter(x => !x.on), has = Object.keys(c.D).length;
+  const state = busy || (S.google.at ? 'Fitbit ' + agoTxt(S.google.at) : S.apple.at ? 'Apple Health ' + agoTxt(S.apple.at) : '');
+  return `<header class="top"><div><h1>Heute</h1><p>${dt(c.t).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}${state ? `<span class="state">${state}</span>` : ''}</p></div><div class="act">${S.set.client && !isDemo && !editing && !busy ? '<button class="ico" data-a="sync" aria-label="Fitbit aktualisieren"><svg viewBox="0 0 24 24"><path d="M19.5 12a7.500 7.500 0 1 1-2.200-5.300L19.500 9M19.500 4v5h-5"/></svg></button>' : ''}<button class="${editing ? 'fill' : ''}" data-a="edittiles">${editing ? 'Fertig' : 'Anpassen'}</button></div></header>
+  ${editing ? '<p class="hint">Zieh Kacheln am Griff an ihren Platz. Tippe eine an, um Größe und Farbe zu ändern.</p>' : ''}
+  ${!has && !editing ? `<article class="hero c-schwarz"><h2>Fitbit verbinden</h2><p>Dann füllen sich die Kacheln mit Schlaf, Schritten und Puls.</p><div class="act"><button class="fill" data-a="go" data-v="mehr">Verbinden</button><button data-a="demo">Beispieldaten ansehen</button></div></article>` : ''}
+  <div class="tiles ${editing ? 'edit' : ''}">${on.map((x, i) => { const [h, a, v] = face(x.k, x.s, c), n = TILES[x.k][0]; return `<article class="tile s-${x.s} c-${x.c} t-${x.k}" style="order:${i}" data-k="${x.k}">${a && !editing ? `<button class="hit" data-a="${a}" ${v ? `data-v="${v}"` : ''} aria-label="${n} öffnen"></button>` : ''}<div class="in" ${editing ? 'inert' : ''}>${h}</div>${editing ? `<button class="hit" data-a="tile" data-v="${x.k}" aria-label="${n} anpassen"></button><span class="grip" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 9h14M5 15h14"/></svg></span>` : ''}</article>`; }).join('')}</div>
+  ${editing ? `<section><h2>Ausgeblendet</h2>${off.length ? `<div class="chips wrap">${off.map(x => `<button data-a="show" data-v="${x.k}">+ ${TILES[x.k][0]}</button>`).join('')}</div>` : '<p>Alle Kacheln sind sichtbar.</p>'}</section><section>${themeSeg()}<div class="act"><button data-a="resettiles">Startanordnung wiederherstellen</button></div></section>` : ''}`;
+}
+const setTile = f => setS(s => { const T = layout(s.tiles); f(T); s.tiles = T; });
+function tileSheet(k) {
+  const x = layout(S.set.tiles).find(y => y.k === k), d = TILES[k], seg = (name, o, v) => Object.entries(o).map(([q, l]) => `<label><input type="radio" name="${name}" value="${q}" data-k="${k}" ${q === v ? 'checked' : ''}><span class="${name === 'tcol' ? 'sw c-' + q : ''}">${l}</span></label>`).join('');
+  $('#sheet').innerHTML = `<div class="sheet"><header><h2>${d[0]}</h2><button data-a="close">Fertig</button></header>${d[1].length > 1 ? `<fieldset class="seg"><legend>Größe</legend>${seg('tsize', Object.fromEntries(d[1].map(q => [q, SIZES[q]])), x.s)}</fieldset>` : ''}<fieldset class="seg"><legend>Farbe</legend>${seg('tcol', COLORS, x.c)}</fieldset><div class="act"><button data-a="tup" data-v="${k}">Nach vorne</button><button data-a="tdown" data-v="${k}">Nach hinten</button><button data-a="hide" data-v="${k}">Ausblenden</button></div></div>`;
+  if (!$('#sheet').open) $('#sheet').showModal();
+}
+const shift = (k, n) => setTile(T => { const v = T.filter(x => x.on), i = v.findIndex(x => x.k === k), o = v[i + n]; if (!o) return; const a = T.indexOf(v[i]), b = T.indexOf(o);[T[a], T[b]] = [T[b], T[a]]; });
+function today() {
+  const c = ctx(), { t, R, L, r, own, v } = c, rs = why(t, S.set, L, v, R, c.src); if (!own && r.v != null) rs.unshift(...r.why);
+  $('#sheet').innerHTML = `<div class="sheet"><header><h2>Heute</h2><button data-a="close">Schließen</button></header><ul>${[...L.filter(x => x.d === t).map(x => `${lab(x)} geschafft, ${x.min} min`), ...rs].map(y => `<li>${esc(y)}</li>`).join('')}</ul>${R.P[t].map((x, i) => `<section><h2>${esc(lab(x))}</h2><ul class="dots">${how(x).map(y => `<li>${y}</li>`).join('')}</ul><div class="act"><button class="fill" data-a="done" data-v="${i}">Erledigt</button><button data-a="log" data-v="${i}">${x.t === 'k' ? 'Mit Gewichten eintragen' : 'Eintragen'}</button></div></section>`).join('')}${R.P[t].length ? '' : '<div class="act"><button class="fill" data-a="log">Training eintragen</button></div>'}</div>`;
+  if (!$('#sheet').open) $('#sheet').showModal();
 }
 function rows(c, keys) {
-  return `<div class="rows">${keys.map(k => { const [n, col, f] = M[k], a = span(c.D, k, c.t, 14), i = a.findLastIndex(v => v != null); if (i < 0) return ''; const m = mean(a.slice(0, i)), day = add(c.t, i - 13), d = m == null ? '' : a[i] > m * 1.02 ? 'über deinem Schnitt' : a[i] < m * .98 ? 'unter deinem Schnitt' : 'wie immer';
-    return `<button data-a="metric" data-v="${k}"><span><b>${n}</b><small>${i === 13 ? (k === 'steps' || k === 'kcal' || k === 'km' || k === 'azm' ? 'bis jetzt' : d || 'heute') : fmt(day)}</small></span>${spark(a, col)}<strong>${f(a[i])}</strong></button>`; }).join('')}</div>`;
-}
-function heute(c) {
-  const { t, R, L, r, own, v } = c, td = R.P[t], dn = L.filter(x => x.d === t), P = phase(t, S.set), reasons = why(t, S.set, L, v, R, c.src), has = Object.keys(c.D).length;
-  if (!own && r.v != null) reasons.unshift(...r.why);
-  const main = td[0]?.t || 'rest', slab = (x, i) => `<article class="slab ${cls(x.t)}">${i ? '' : `<p>${dt(t).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}, ${PH[P]}</p>`}<h1>${lab(x)}</h1>${i ? '' : `<ul>${reasons.map(y => `<li>${esc(y)}</li>`).join('')}</ul>`}<details><summary>So geht’s</summary><ul>${how(x).map(y => `<li>${y}</li>`).join('')}</ul></details><div class="act"><button class="fill" data-a="done" data-v="${i}">Erledigt</button><button data-a="log" data-v="${i}">${x.t === 'k' ? 'Mit Gewichten eintragen' : 'Eintragen'}</button></div></article>`;
-  const cd = [[S.set.fb, 'Fußballtraining'], [S.set.sp, 'Spielbetrieb']].filter(x => x[0] > t).map(x => `<div><strong>${diff(t, x[0])}</strong> Tage bis ${x[1]}<small>${fmt(x[0])}</small></div>`).join('');
-  return `<div class="slabs">${td.length ? td.map(slab).join('') : `<article class="slab rest"><p>${dt(t).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}, ${PH[P]}</p><h1>${dn.length ? 'Geschafft für heute' : 'Pause'}</h1><ul>${[...dn.map(x => `${lab(x)}, ${x.min} min`), ...reasons].map(y => `<li>${esc(y)}</li>`).join('')}</ul></article>`}</div>
-  ${syncBar()}<div class="two">${week(c)}
-  <section><h2>Deine Werte</h2>${has ? rows(c, ['steps', 'sleep', 'rhr', 'hrv', 'azm', 'weight']) : `<p>Hier stehen Schritte, Schlaf, Ruhepuls und mehr, sobald du dein Fitbit verbindest oder einen Apple-Health-Export einliest.</p><div class="act"><button class="fill" data-a="go" data-v="mehr">Daten verbinden</button><button data-a="demo">Mit Beispieldaten ansehen</button></div>`}</section>
-  <section><fieldset class="seg"><legend>Wie fühlst du dich heute?</legend>${[[2, 'Frisch'], [1, 'Normal'], [0, 'Platt']].map(([n, l]) => `<label><input type="radio" name="feel" value="${n}" ${own && S.set.feel.v === n ? 'checked' : ''}><span>${l}</span></label>`).join('')}</fieldset><p class="mut">Deine Antwort zählt mehr als die Messwerte und passt den Plan sofort an.</p></section>
-  ${cd ? `<section class="cd">${cd}</section>` : ''}</div>`;
+  return `<div class="rows">${keys.map(k => { const [n, , f] = M[k], a = span(c.D, k, c.t, 14), i = a.findLastIndex(v => v != null); if (i < 0) return ''; const m = mean(a.slice(0, i)), d = m == null ? '' : a[i] > m * 1.02 ? 'über deinem Schnitt' : a[i] < m * .98 ? 'unter deinem Schnitt' : 'wie immer';
+    return `<button data-a="metric" data-v="${k}"><span><b>${n}</b><small>${i === 13 ? d || 'heute' : fmt(add(c.t, i - 13))}</small></span>${spark(a, 'currentColor')}<strong>${f(a[i])}</strong></button>`; }).join('')}</div>`;
 }
 
 /* ---------- Training ---------- */
 function training(c) {
   const { t, R, L } = c, C = R.c, T = R.t, meter = (k, n, a, b, u = '') => b || a ? `<div class="met"><span>${n}</span><p><i class="${k}" style="width:${Math.min(100, a / Math.max(b, 1) * 100)}%"></i></p><b>${a} von ${b}${u}</b></div>` : '';
   const ws = Array.from({ length: 10 }, (_, i) => add(mon(t), (i - 9) * 7)), sum = TY.map(([k, name]) => ({ name, c: `var(--${k})`, v: ws.map(m => L.filter(x => cls(x.t) === k && x.d >= m && x.d <= add(m, 6)).reduce((a, x) => a + x.min, 0)) }));
-  const best = {}; for (const x of S.log) for (const s of x.sets) if (s.kg > 0 && s.reps > 0) { const o = best[s.ex] ??= {}; o[x.d] = Math.max(o[x.d] || 0, e1rm(s)); }
-  const exs = Object.keys(best).sort((a, b) => Object.keys(best[b]).length - Object.keys(best[a]).length), ex = exs.includes(exSel) ? exSel : exs[0], ds = ex ? Object.keys(best[ex]).sort().slice(-20) : [];
+  const bs = best(), exs = topEx(bs), ex = exs.includes(exSel) ? exSel : exs[0], ds = ex ? Object.keys(bs[ex]).sort().slice(-20) : [];
   const hs = [...L].sort((a, b) => a.d === b.d ? (a.id < b.id ? 1 : -1) : a.d < b.d ? 1 : -1);
   return `<header class="top"><h1>Training</h1><button class="fill" data-a="log">Eintragen</button></header><div class="two">
   <section><h2>Diese Woche</h2>${meter('k', 'Kraft', C.k, T.k)}${meter('z', 'Zone 2', C.z, T.z, ' min')}${meter('i', 'Intervalle', C.i, T.i)}${meter('f', 'Fußball', C.f, T.f)}</section>
   <section><h2>Wochenplan</h2><div class="days">${R.W.map(d => `<div class="${d === t ? 'now' : ''}"><b>${WD[wd(d)]} ${dt(d).getDate()}.</b><p>${L.filter(x => x.d === d).map(x => `<span class="chip ${cls(x.t)}">${esc(lab(x))}</span>`).join('')}${R.P[d].map(x => `<span class="chip pl ${cls(x.t)}">${lab(x)}</span>`).join('') || (L.some(x => x.d === d) ? '' : '<span class="mut">frei</span>')}</p>${d >= t ? `<button data-a="off" data-v="${d}" aria-pressed="${!!S.set.off[d]}">Kein Gym</button>` : ''}</div>`).join('')}</div><p class="mut">Gefüllt ist erledigt, umrandet ist der Vorschlag. Er rechnet sich nach jedem Eintrag neu.</p></section>
   <section>${chart({ title: 'Minuten pro Woche', x: ws.map(m => dt(m).getDate() + '.' + (dt(m).getMonth() + 1) + '.'), series: sum, mins: true, fmt: v => de(v), tips: ws.map((m, i) => `Ab ${fmt(m)}: ` + (sum.filter(s => s.v[i]).map(s => `${s.name} ${s.v[i]} min`).join(', ') || 'nichts eingetragen')) })}</section>
-  <section>${ex ? `<label class="fld">Übung<select data-c="ex">${exs.map(e => `<option ${e === ex ? 'selected' : ''}>${esc(e)}</option>`).join('')}</select></label>` + chart({ title: 'Kraftwert', type: 'line', x: ds.map(d => dt(d).getDate() + '.' + (dt(d).getMonth() + 1) + '.'), series: [{ c: 'var(--k)', v: ds.map(d => best[ex][d]) }], fmt: v => de(v) + ' kg', tips: ds.map(d => `${fmt(d)}: ${de(best[ex][d], 1)} kg`), note: 'Geschätztes Gewicht, das du genau einmal schaffst, berechnet aus deinem besten Satz.' }) : '<h2>Kraftwerte</h2><p>Trag beim Krafttraining Gewicht und Wiederholungen ein. Dann siehst du hier, wie du bei jeder Übung stärker wirst.</p>'}</section>
+  <section>${ex ? `<label class="fld">Übung<select data-c="ex">${exs.map(e => `<option ${e === ex ? 'selected' : ''}>${esc(e)}</option>`).join('')}</select></label>` + chart({ title: 'Kraftwert', type: 'line', x: ds.map(d => dt(d).getDate() + '.' + (dt(d).getMonth() + 1) + '.'), series: [{ c: 'var(--k)', v: ds.map(d => bs[ex][d]) }], fmt: v => de(v) + ' kg', tips: ds.map(d => `${fmt(d)}: ${de(bs[ex][d], 1)} kg`), note: 'Geschätztes Gewicht, das du genau einmal schaffst, berechnet aus deinem besten Satz.' }) : '<h2>Kraftwerte</h2><p>Trag beim Krafttraining Gewicht und Wiederholungen ein. Dann siehst du hier, wie du bei jeder Übung stärker wirst.</p>'}</section>
   <section class="wide"><h2>Letzte Einheiten</h2>${hs.length ? `<ul class="hist">${hs.slice(0, 12).map(x => `<li><i class="${cls(x.t)}"></i><div><b>${esc(x.t === 'z' ? 'Zone 2' : lab(x))}</b>, ${x.min} min${x.hr ? `, Puls ${esc(x.hr)}` : ''}<small>${WD[wd(x.d)]}, ${fmt(x.d)}${x.from ? `, erkannt von ${x.from}` : ''}${x.note ? ', ' + esc(x.note) : ''}</small>${x.sets.length ? `<small>${x.sets.map(s => `${esc(s.ex)} ${esc(s.n)} × ${esc(s.reps)}${s.kg ? ` mit ${de(+s.kg, 1)} kg` : ''}`).join('; ')}</small>` : ''}</div><button data-a="edit" data-v="${esc(x.id)}">Ändern</button></li>`).join('')}</ul>` : '<p>Noch nichts eingetragen. Trag dein letztes Training ein, dann passt der Vorschlag gleich besser.</p>'}</section></div>`;
 }
 
@@ -77,7 +137,7 @@ function schlaf(c) {
   if (!last) return `<header class="top"><h1>Schlaf</h1></header><section><p>Noch keine Nächte. Trag dein Fitbit im Schlaf und verbinde es hier, dann siehst du Dauer, Phasen und Schlafzeiten.</p><div class="act"><button class="fill" data-a="go" data-v="mehr">Daten verbinden</button><button data-a="demo">Mit Beispieldaten ansehen</button></div></section>`;
   const s = c.D[last].sleep, tot = s.asleep + s.awake, nights = ds.map(d => c.D[d]?.sleep), have = nights.filter(Boolean), dif = s.asleep - S.set.sleep, a = Math.min(...have.map(n => n.bed)) - 15, b = Math.max(...have.map(n => n.up)) + 15;
   const avgBed = mean(have.map(n => n.bed)), avgUp = mean(have.map(n => n.up)), sway = mean(have.map(n => Math.abs(n.bed - avgBed)));
-  return `<article class="slab rest"><p>${last === c.t ? 'Letzte Nacht' : 'Nacht auf ' + WL[wd(last)] + ', ' + fmt(last)}</p><h1>${hm(s.asleep)}</h1><ul><li>${Math.abs(dif) < 10 ? 'Genau dein Ziel.' : hm(Math.abs(dif)) + (dif < 0 ? ' unter' : ' über') + ' deinem Ziel von ' + hm(S.set.sleep) + '.'}</li><li>Von ${clock(s.bed)} bis ${clock(s.up)} Uhr, davon ${Math.round(s.asleep / tot * 100)} % geschlafen.</li></ul></article>
+  return `<header class="top"><h1>Schlaf</h1></header><article class="hero c-${layout(S.set.tiles).find(q => q.k === 'sleep').c}"><p>${last === c.t ? 'Letzte Nacht' : 'Nacht auf ' + WL[wd(last)] + ', ' + fmt(last)}</p><strong>${hm(s.asleep)}</strong><ul><li>${Math.abs(dif) < 10 ? 'Genau dein Ziel.' : hm(Math.abs(dif)) + (dif < 0 ? ' unter' : ' über') + ' deinem Ziel von ' + hm(S.set.sleep) + '.'}</li><li>Von ${clock(s.bed)} bis ${clock(s.up)} Uhr, davon ${Math.round(s.asleep / tot * 100)} % geschlafen.</li></ul></article>
   <div class="two"><section><h2>Phasen der Nacht</h2>${night(s)}<ul class="stg">${STG.slice().reverse().map(([k, n]) => `<li><i style="background:var(--${k})"></i>${n}<b>${hm(s[k])}</b><span>${Math.round(s[k] / tot * 100)} %</span></li>`).join('')}</ul></section>
   <section>${chart({ title: 'Letzte 14 Nächte', x, mins: true, goal: S.set.sleep, fmt: v => de(v / 60, 1) + ' h', series: STG.slice(1).reverse().map(([k, name]) => ({ name, c: `var(--${k})`, v: nights.map(n => n ? n[k] : null) })), tips: ds.map((d, i) => `${WD[wd(d)]}, ${fmt(d)}: ${nights[i] ? hm(nights[i].asleep) + ` (${nights[i].deep} min tief, ${nights[i].rem} min REM)` : 'keine Daten'}`), note: `Im Schnitt ${hm(mean(have.map(n => n.asleep)))} pro Nacht. Die gestrichelte Linie ist dein Ziel.` })}</section>
   <section><h2>Schlafzeiten</h2><div class="bed">${ds.map((d, i) => `<div><b>${x[i]}</b><p>${nights[i] ? `<i style="left:${(nights[i].bed - a) / (b - a) * 100}%;width:${(nights[i].up - nights[i].bed) / (b - a) * 100}%"></i>` : ''}</p><span>${nights[i] ? clock(nights[i].bed) + ' bis ' + clock(nights[i].up) : ''}</span></div>`).join('')}</div><p class="mut">Du schläfst meist gegen ${clock(avgBed)} ein und stehst gegen ${clock(avgUp)} auf. Deine Einschlafzeit schwankt im Schnitt um ${Math.round(sway)} min.</p></section>
@@ -86,30 +146,33 @@ function schlaf(c) {
 
 /* ---------- Verlauf ---------- */
 function verlauf(c) {
-  const [n, col, f, type] = M[metric], a = span(c.D, metric, c.t, range), prev = mean(span(c.D, metric, add(c.t, -range), range)), m = mean(a), have = a.filter(v => v != null), g = metric === 'steps' ? S.set.steps : metric === 'sleep' ? S.set.sleep : null;
+  const [n, , f, type] = M[metric], a = span(c.D, metric, c.t, range), prev = mean(span(c.D, metric, add(c.t, -range), range)), m = mean(a), have = a.filter(v => v != null), g = metric === 'steps' ? S.set.steps : metric === 'sleep' ? S.set.sleep : null;
   let v = a, x, tips; const D0 = i => add(c.t, i - range + 1);
   if (range > 90) { const k = Math.floor(range / 7); v = Array.from({ length: k }, (_, i) => mean(a.slice(range - (k - i) * 7, range - (k - i - 1) * 7))); const w = i => D0(range - (k - i) * 7); x = v.map((_, i) => dt(w(i)).toLocaleDateString('de-DE', { month: 'short' })); tips = v.map((q, i) => `Woche ab ${fmt(w(i))}: ${q == null ? 'keine Daten' : f(q)}`); }
   else { x = a.map((_, i) => range === 7 ? WD[wd(D0(i))] : dt(D0(i)).getDate() + '.' + (dt(D0(i)).getMonth() + 1) + '.'); tips = a.map((q, i) => `${WD[wd(D0(i))]}, ${fmt(D0(i))}: ${q == null ? 'keine Daten' : f(q)}`); }
   const full = f(1).includes('bpm') ? q => de(q) : metric === 'sleep' ? q => de(q / 60, 1) + ' h' : q => de(q, 1);
   return `<header class="top"><h1>Verlauf</h1></header><nav class="chips" aria-label="Messwert">${Object.keys(M).map(k => `<button data-a="metric" data-v="${k}" aria-pressed="${k === metric}">${M[k][0]}</button>`).join('')}</nav>
   <fieldset class="seg"><legend class="vh">Zeitraum</legend>${[[7, 'Woche'], [30, 'Monat'], [90, '3 Monate'], [364, 'Jahr']].map(([r, l]) => `<label><input type="radio" name="range" value="${r}" ${r === range ? 'checked' : ''}><span>${l}</span></label>`).join('')}</fieldset>
-  <section class="wide">${chart({ title: n, type, x, tips, h: 230, goal: g, mins: metric === 'sleep', series: [{ c: col, v }], fmt: full, note: g ? 'Die gestrichelte Linie ist dein Ziel.' : '' })}</section>
+  <section class="wide c-${layout(S.set.tiles).find(q => q.k === metric).c}">${chart({ title: n, type, x, tips, h: 230, goal: g, mins: metric === 'sleep', series: [{ c: 'var(--hi)', v }], fmt: full, note: INFO[metric] + (g ? ' Die gestrichelte Linie ist dein Ziel.' : '') })}</section>
   ${have.length ? `<section class="wide"><dl class="sum"><div><dt>Schnitt pro Tag</dt><dd>${f(m)}</dd></div><div><dt>Niedrigster Wert</dt><dd>${f(Math.min(...have))}</dd></div><div><dt>Höchster Wert</dt><dd>${f(Math.max(...have))}</dd></div><div><dt>Zum Zeitraum davor</dt><dd>${prev == null ? 'noch offen' : (m >= prev ? '+' : '−') + f(Math.abs(m - prev))}</dd></div>${g ? `<div><dt>Ziel erreicht</dt><dd>${have.filter(q => q >= g).length} von ${have.length} Tagen</dd></div>` : ''}</dl></section>` : ''}`;
 }
 
 /* ---------- Mehr ---------- */
 function mehr() {
-  const s = S.set, num = (id, l, v, a, b) => `<label class="fld">${l}<input type="number" inputmode="numeric" name="${id}" value="${esc(v)}" min="${a}" max="${b}" required></label>`, date = (id, l, v) => `<label class="fld">${l}<input type="date" name="${id}" value="${esc(v)}" required></label>`, C = 'https://console.cloud.google.com/', a = (h, l) => `<a href="${C}${h}" target="_blank" rel="noopener">${l}</a>`;
+  const s = S.set, gl = link(), num = (id, l, v, a, b) => `<label class="fld">${l}<input type="number" inputmode="numeric" name="${id}" value="${esc(v)}" min="${a}" max="${b}" required></label>`, date = (id, l, v) => `<label class="fld">${l}<input type="date" name="${id}" value="${esc(v)}" required></label>`, C = 'https://console.cloud.google.com/', a = (h, l) => `<a href="${C}${h}" target="_blank" rel="noopener">${l}</a>`;
   return `<header class="top"><h1>Mehr</h1></header><div class="two">
   <section><h2>Fitbit über Google Health</h2><p>${S.google.at && !isDemo ? `Zuletzt aktualisiert ${agoTxt(S.google.at)}. ` : ''}Google lässt dich pro Anmeldung etwa eine Stunde lang neue Werte laden. Deine geladenen Daten bleiben danach gespeichert.</p>
     <form id="gform"><label class="fld">Client-ID von Google<input name="client" value="${esc(s.client)}" placeholder="123-abc.apps.googleusercontent.com" autocapitalize="off" autocomplete="off" spellcheck="false" required pattern="\\s*[\\w\\-]+\\.apps\\.googleusercontent\\.com\\s*"></label><button class="fill">${S.google.at && !isDemo ? 'Neu anmelden und laden' : 'Mit Google anmelden'}</button></form>
     <details ${s.client ? '' : 'open'}><summary>Client-ID anlegen (nur einmal nötig)</summary><ol><li>Öffne die ${a('projectcreate', 'Google Cloud Console')} mit dem Google-Konto deines Fitbits und leg ein Projekt an.</li><li>Schalte die ${a('apis/library/health.googleapis.com', 'Google Health API')} ein.</li><li>Richte unter ${a('auth/overview', 'Google Auth Platform')} die App ein, Zielgruppe „Extern“, und trag dich unter ${a('auth/audience', 'Zielgruppe')} als Testnutzer ein.</li><li>Füge unter ${a('auth/scopes', 'Datenzugriff')} die drei Google-Health-Rechte zum Lesen hinzu: activity_and_fitness, sleep und health_metrics_and_measurements.</li><li>Erstelle unter ${a('auth/clients', 'Clients')} einen Client vom Typ „Webanwendung“.<br>JavaScript-Quelle: <code>${esc(location.origin)}</code><br>Weiterleitungs-URI: <code>${esc(home())}</code></li><li>Kopier die Client-ID hier hinein. Das Client-Secret brauchst du nicht.</li></ol><p class="mut">Beim ersten Anmelden warnt Google, dass die App nicht geprüft ist. Das ist normal, weil es deine eigene App ist.</p></details></section>
-  <section><h2>Apple Health</h2><p>Apple lässt Web-Apps nicht direkt an die Health-Daten. Du kannst aber deinen Export einlesen. Darin sind auch deine Fitbit-Werte außer HRV, wenn du in der Google-Health-App die Verbindung zu Apple Health einschaltest.</p><ol><li>Öffne auf dem iPhone die App Health und tippe oben rechts auf dein Profilbild.</li><li>Tippe ganz unten auf „Alle Gesundheitsdaten exportieren“ und sichere die Datei in „Dateien“.</li><li>Wähle hier die Datei Export.zip.</li></ol><label class="file"><input type="file" data-c="apple" accept=".zip,.xml"><span>Export auswählen</span></label><p class="mut">${busy || (S.apple.at ? `Eingelesen ${agoTxt(S.apple.at)}, Tage mit Werten: ${Object.keys(S.apple.days).length}. ` : '') + 'Die Datei bleibt auf deinem Gerät.'}</p></section>
+  <section><h2>Handy und iPad abgleichen</h2>${gl ? `<p>Verbunden mit ${esc(gl.repo)}. Die App gleicht beim Öffnen und nach jeder Änderung ab.</p><div class="act"><button class="fill" data-a="cloud">Jetzt abgleichen</button><button data-a="unlink">Auf diesem Gerät beenden</button></div>` : `<p>Deine Daten liegen dann in einem privaten Repository, das nur du sehen kannst. Kostenlos und ohne neues Konto.</p><ol><li>Leg ein <a href="https://github.com/new?name=fitness-daten&visibility=private&description=Private+Daten+der+Fitness-App" target="_blank" rel="noopener">neues Repository</a> an, Name „fitness-daten“, Sichtbarkeit „Private“.</li><li>Erstelle einen <a href="https://github.com/settings/personal-access-tokens/new?name=Fitness-App&description=Abgleich+der+Fitness-App&contents=write&expires_in=365" target="_blank" rel="noopener">Schlüssel</a>. Wähle bei „Repository access“ nur dieses eine Repository. Bei „Contents“ muss „Read and write“ stehen.</li><li>Kopier den Schlüssel (er beginnt mit github_pat_) und füg ihn unten ein. GitHub zeigt ihn nur einmal, also sicher ihn gleich in „Passwörter“.</li><li>Auf dem iPad machst du nur noch diesen letzten Schritt: denselben Schlüssel einfügen.</li></ol><form id="cform"><label class="fld">Repository<input name="repo" value="${esc(location.hostname.endsWith('.github.io') ? location.hostname.split('.')[0] + '/fitness-daten' : '')}" pattern="[\\w.\\-]+/[\\w.\\-]+" autocapitalize="off" spellcheck="false" required></label><label class="fld">Schlüssel<input name="token" type="password" autocomplete="off" placeholder="github_pat_…" required></label><button class="fill">Abgleich starten</button></form>`}</section>
+  <section><h2>Apple Health</h2><p>Apple lässt Web-Apps nicht direkt an die Health-Daten. Du kannst aber deinen Export einlesen. Darin sind auch deine Fitbit-Werte außer HRV, wenn du in der Google-Health-App die Verbindung zu Apple Health einschaltest.</p><ol><li>Öffne auf dem iPhone die App Health und tippe oben rechts auf dein Profilbild.</li><li>Tippe ganz unten auf „Alle Gesundheitsdaten exportieren“ und sichere die Datei in „Dateien“.</li><li>Wähle hier die Datei Export.zip.</li></ol><label class="file"><input type="file" data-c="apple" accept=".zip,.xml"><span>Export auswählen</span></label><p class="mut">${busy || (S.apple.at ? `Eingelesen ${agoTxt(S.apple.at)}, Tage mit Werten: ${Object.keys(S.apple.days).length}. ` : '') + 'Die Datei verlässt dein Gerät nicht.'}</p>
+    <details><summary>Automatisch mit einem Kurzbefehl</summary>${gl ? `<ol><li>Öffne auf dem iPhone „Kurzbefehle“ und tippe auf +.</li><li>Füge die Aktion „Health-Messungen suchen“ hinzu. Typ: Schritte. Filter: Startdatum ist in den letzten 7 Tagen. Gruppieren nach: Tag. Fehlende ausfüllen: aus.</li><li>Füge die Aktion „Text“ hinzu, mit drei Zeilen:<br>1. das Wort <code>Schritte</code><br>2. die Variable „Health-Messungen“, darin „Startdatum“ wählen, Datumsformat ISO 8601<br>3. noch mal die Variable „Health-Messungen“, darin „Wert“ wählen</li><li>Füge die Aktion „Base64-codieren“ hinzu. Zeilenumbrüche: keine.</li><li>Füge die Aktion „Inhalte von URL abrufen“ hinzu und setz diese Adresse ein. Ersetz DATUM durch die Variable „Aktuelles Datum“ im eigenen Format <code>yyyy-MM-dd-HHmmss</code>.<br><code>https://api.github.com/repos/${esc(gl.repo)}/contents/apple/DATUM.txt</code></li><li>Klapp die Aktion auf. Methode: PUT. Neuer Header: <code>Authorization</code>, als Wert dein kopierter Schlüssel.</li><li>Haupttext: JSON, zwei Textfelder. <code>message</code> bekommt das Wort Health, <code>content</code> das Ergebnis von „Base64-codieren“.</li><li>Starte ihn einmal und erlaub alle Zugriffe. Öffne dann diese App: Die Schritte sollten auftauchen.</li><li>Unter „Automation“ kannst du ihn täglich starten lassen. Das iPhone muss dabei entsperrt sein.</li></ol><div class="act"><button class="fill" data-a="key">Schlüssel kopieren</button><button data-a="url">Adresse kopieren</button></div><p class="mut">Für <code>Gewicht</code> und <code>Ruhepuls</code> machst du dasselbe noch mal und hängst im Text je drei Zeilen an.</p>` : '<p>Richte zuerst den Abgleich ein. Der Kurzbefehl legt deine Werte dort ab.</p>'}</details></section>
+  <section>${themeSeg()}<p class="mut">Farben, Größe und Reihenfolge der Kacheln änderst du unter „Heute“ mit „Anpassen“.</p></section>
   <section class="wide"><h2>Ziele und Saison</h2><form id="sform"><div class="g">${num('sleep', 'Schlafziel in Stunden', s.sleep / 60, 4, 12).replace('type="number"', 'type="number" step="0.25"')}${num('steps', 'Schritte pro Tag', s.steps, 1000, 50000)}${num('hf', 'Maximalpuls', s.hf, 150, 230)}${date('fb', 'Fußballtraining ab', s.fb)}${date('sp', 'Spielbetrieb ab', s.sp)}<label class="fld">Spieltag<select name="match">${[1, 2, 3, 4, 5, 6, 0].map(n => `<option value="${n}" ${n === s.match ? 'selected' : ''}>${WL[n]}</option>`).join('')}</select></label></div>
     <fieldset class="seg"><legend>Trainingstage Fußball</legend>${[1, 2, 3, 4, 5, 6, 0].map(n => `<label><input type="checkbox" name="days" value="${n}" ${s.days.includes(n) ? 'checked' : ''}><span>${WD[n]}</span></label>`).join('')}</fieldset>
     <table class="goals"><thead><tr><th>Pro Woche</th><th>Kraft</th><th>Zone 2 (min)</th><th>Intervalle</th></tr></thead><tbody>${PH.map((p, i) => `<tr><th>${p}</th>${[['k', 7], ['z', 400], ['i', 3]].map(([k, m]) => `<td><input type="number" inputmode="numeric" name="t${i}${k}" value="${esc(s.t[i][k])}" min="0" max="${m}" required aria-label="${p}, ${N[k]}"></td>`).join('')}</tr>`).join('')}</tbody></table>
     <p class="mut">In der Winterpause steigt das Zone-2-Ziel jede Woche um 10 Minuten, bis höchstens 120. Faustformel für den Maximalpuls: 208 minus 0,7 mal Alter. Sie kann um 10 Schläge oder mehr danebenliegen.</p><button class="fill">Ziele speichern</button></form></section>
-  <section class="wide"><h2>Deine Daten</h2><p>Alles liegt nur in diesem Browser, nicht auf GitHub. Handy und Computer haben deshalb getrennte Stände. Mit einer Sicherung nimmst du alles mit.</p><div class="act"><button data-a="backup">Sicherung speichern</button><label class="file"><input type="file" data-c="restore" accept=".json"><span>Sicherung laden</span></label><button data-a="demo">Mit Beispieldaten ansehen</button><button data-a="wipe">Alles löschen</button></div></section></div>`;
+  <section class="wide"><h2>Deine Daten</h2><p>${gl ? 'Alles liegt auf diesem Gerät und in deinem privaten Repository.' : 'Alles liegt nur in diesem Browser. Mit einer Sicherung nimmst du es auf ein anderes Gerät mit.'}</p><div class="act"><button data-a="backup">Sicherung speichern</button><label class="file"><input type="file" data-c="restore" accept=".json"><span>Sicherung laden</span></label><button data-a="demo">Mit Beispieldaten ansehen</button><button data-a="wipe">Auf diesem Gerät löschen</button></div></section></div>`;
 }
 
 /* ---------- Eintragen ---------- */
@@ -123,11 +186,11 @@ function sheet(x, old) {
   <div class="g"><label class="fld">Tag<input type="date" name="d" value="${x.d}" max="${now()}" required></label><label class="fld">Minuten<input type="number" inputmode="numeric" name="min" min="1" max="400" value="${esc(x.min)}" required></label><label class="fld">Anstrengung<select name="rpe">${[['', 'Keine Angabe'], [2, 'Leicht'], [4, 'Mittel'], [6, 'Anstrengend'], [8, 'Sehr hart'], [10, 'Alles gegeben']].map(([v, l]) => `<option value="${v}" ${v === (x.rpe || '') ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
   <div class="gym"><fieldset class="seg"><legend>Schwerpunkt</legend>${FOC.map(f => `<label><input type="radio" name="foc" value="${f}" ${f === foc ? 'checked' : ''}><span>${f}</span></label>`).join('')}</fieldset><p class="mut">Entferne mit ×, was du nicht gemacht hast. Ohne Gewicht bleibt kg leer.</p><div id="sets">${old ? x.sets.map(setRow).join('') : suggest(foc)}</div><button type="button" data-a="addset">Übung hinzufügen</button></div>
   <label class="fld">Notiz<input name="note" maxlength="200" value="${esc(x.note)}"></label><div class="act"><button class="fill">Speichern</button>${old ? '<button type="button" data-a="del">Löschen</button>' : ''}</div></form><datalist id="exs">${[...new Set([...Object.values(EX).flat().map(e => e[0]), ...S.log.flatMap(y => y.sets.map(s => s.ex))])].map(e => `<option>${esc(e)}</option>`).join('')}</datalist>`;
-  gym(); $('#sheet').showModal();
+  gym(); if (!$('#sheet').open) $('#sheet').showModal();
 }
 const gym = () => { $('.gym').hidden = $('#lform').t.value !== 'k'; };
 const nid = () => crypto.randomUUID();
-const addLog = x => { const y = { id: nid(), note: '', rpe: null, foc: null, sets: [], ...x }; put(s => s.log.push(y)); say(`${lab(y)} eingetragen.`, () => put(s => s.log = s.log.filter(z => z.id !== y.id))); };
+const addLog = x => { const y = { id: nid(), note: '', rpe: null, foc: null, sets: [], ...x, u: Date.now() }; put(s => s.log.push(y)); say(`${lab(y)} eingetragen.`, () => put(s => { s.log = s.log.filter(z => z.id !== y.id); s.del[y.id] = Date.now(); })); };
 
 /* ---------- Daten laden ---------- */
 async function loadGoogle() {
@@ -150,20 +213,25 @@ const real = () => { if (isDemo) { say('In den Beispieldaten geht das nicht. Tip
 
 /* ---------- Bedienung ---------- */
 const A = {
-  go: v => { view = v; sel = null; draw(); scrollTo(0, 0); }, metric: v => { const same = view === 'verlauf'; metric = v; view = 'verlauf'; draw(); if (!same) scrollTo(0, 0); }, day: v => { sel = v; draw(); },
+  today, tile: tileSheet, edittiles: () => { editing = !editing; draw(); scrollTo(0, 0); }, show: v => setTile(T => { const i = T.findIndex(x => x.k === v), [x] = T.splice(i, 1); x.on = true; T.splice(T.findLastIndex(y => y.on) + 1, 0, x); }),
+  hide: v => { $('#sheet').close(); setTile(T => T.find(x => x.k === v).on = false); }, tup: v => shift(v, -1), tdown: v => shift(v, 1), resettiles: () => { const old = S.set.tiles; setS(s => { s.tiles = null; }); say('Startanordnung wiederhergestellt.', () => setS(s => { s.tiles = old; })); },
+  go: v => { view = v; sel = null; editing = false; draw(); scrollTo(0, 0); }, metric: v => { const same = view === 'verlauf'; metric = v; view = 'verlauf'; draw(); if (!same) scrollTo(0, 0); }, day: v => { sel = v; draw(); },
   sync: () => real() && loadGoogle(), demo: () => { S = demo(now()); isDemo = true; view = 'heute'; draw(); scrollTo(0, 0); }, undemo: leaveDemo,
-  done: v => { const x = ctx().R.P[now()][+v]; addLog({ t: x.t, min: x.min || MIN[x.t], foc: x.foc || null, d: now() }); },
+  done: v => { if ($('#sheet').open) $('#sheet').close(); const x = ctx().R.P[now()][+v]; addLog({ t: x.t, min: x.min || MIN[x.t], foc: x.foc || null, d: now() }); },
   log: v => { const x = v !== undefined ? ctx().R.P[now()][+v] : { t: 'k' }; sheet({ t: x.t, foc: x.foc, min: x.min || MIN[x.t], d: now(), sets: [] }); },
   edit: v => { const x = sessions(S).find(y => y.id === v); if (x) sheet(x, x); },
-  off: v => put(s => { const o = s.set.off; for (const k in o) if (k < now()) delete o[k]; o[v] ? delete o[v] : o[v] = 1; }),
+  off: v => setS(s => { const o = s.off; for (const k in o) if (k < now()) delete o[k]; o[v] ? delete o[v] : o[v] = 1; }),
   close: () => $('#sheet').close(), addset: () => { $('#sets').insertAdjacentHTML('beforeend', setRow()); $('#sets').lastElementChild.firstElementChild.focus(); }, rmset: (_, b) => b.parentElement.remove(),
-  del: () => { const x = edit; $('#sheet').close(); put(s => { x.from ? s.hidden.push(x.id) : s.log = s.log.filter(y => y.id !== x.id); if (x.wid) s.hidden.push(x.wid); }); say('Gelöscht.', () => put(s => { s.hidden = s.hidden.filter(h => h !== x.id && h !== x.wid); if (!x.from) s.log.push(x); })); },
+  del: () => { const x = edit; $('#sheet').close(); const ids = [x.id, x.wid].filter(Boolean); put(s => { s.log = s.log.filter(y => y.id !== x.id); for (const i of ids) s.del[i] = Date.now(); }); say('Gelöscht.', () => put(s => { for (const i of ids) s.del[i] = -Date.now(); if (!x.from) s.log.push({ ...x, u: Date.now() }); })); },
   backup: async () => { const f = new File([JSON.stringify(S)], `fitness-sicherung-${now()}.json`, { type: 'application/json' }); if (navigator.canShare?.({ files: [f] }) && matchMedia('(pointer:coarse)').matches) return navigator.share({ files: [f] }).catch(() => {}); const l = document.createElement('a'); l.href = URL.createObjectURL(f); l.download = f.name; l.click(); setTimeout(() => URL.revokeObjectURL(l.href), 6e4); },
-  wipe: () => { if (!real()) return; const old = S; put(() => S = clean({})); forget(); say('Alles gelöscht.', () => put(() => S = old)); } };
+  unlink: () => { unlink(); draw(); say('Abgleich auf diesem Gerät beendet.'); }, cloud: () => real() && cloud(true), url: () => navigator.clipboard.writeText(`https://api.github.com/repos/${link().repo}/contents/apple/DATUM.txt`).then(() => say('Adresse kopiert.'), () => say('Kopieren ging nicht.')), key: () => navigator.clipboard.writeText('Bearer ' + link().token).then(() => say('Schlüssel kopiert.'), () => say('Kopieren ging nicht.')),
+  wipe: () => { if (!real()) return; const old = S; unlink(); forget(); put(() => S = clean({})); say('Auf diesem Gerät gelöscht.', () => put(() => S = old)); } };
 document.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (b) A[b.dataset.a](b.dataset.v, b); });
 document.addEventListener('change', async e => {
   const t = e.target, c = t.dataset.c, f = t.files?.[0];
-  if (t.name === 'feel') put(s => s.set.feel = { d: now(), v: +t.value });
+  if (t.name === 'theme') setS(s => s.theme = t.value);
+  else if (t.name === 'tsize' || t.name === 'tcol') setTile(T => T.find(x => x.k === t.dataset.k)[t.name === 'tsize' ? 's' : 'c'] = t.value);
+  else if (t.name === 'feel') setS(s => s.feel = { d: now(), v: +t.value });
   else if (t.name === 'range') { range = +t.value; draw(); }
   else if (c === 'ex') { exSel = t.value; draw(); }
   else if (c === 'apple' && f && real()) loadApple(f);
@@ -173,34 +241,47 @@ document.addEventListener('change', async e => {
 });
 document.addEventListener('submit', e => {
   e.preventDefault(); const f = e.target, d = new FormData(f), g = k => d.get(k);
-  if (f.id === 'gform') { if (!real()) return; put(s => s.set.client = g('client').trim()); loadGoogle(); }
+  if (f.id === 'gform') { if (!real()) return; setS(s => s.client = g('client').trim()); loadGoogle(); }
+  if (f.id === 'cform') { if (!real()) return; const b = f.querySelector('button'); b.disabled = true; connect(g('repo').trim(), g('token').trim()).then(() => { document.activeElement.blur(); draw(); cloud(true); }, x => { b.disabled = false; say(x.status || x.message.startsWith('Dieses') ? x.message : 'Keine Verbindung zu GitHub.'); }); }
   if (f.id === 'sform') {
     if (g('sp') < g('fb')) return say('Der Spielbetrieb muss nach dem ersten Fußballtraining starten.');
-    put(s => Object.assign(s.set, { sleep: g('sleep') * 60, steps: +g('steps'), hf: +g('hf'), fb: g('fb'), sp: g('sp'), match: +g('match'), days: d.getAll('days').map(Number).filter(n => n !== +g('match')), t: [0, 1, 2].map(i => ({ k: +g(`t${i}k`), z: +g(`t${i}z`), i: +g(`t${i}i`) })) })); say('Ziele gespeichert.');
+    setS(s => Object.assign(s, { sleep: g('sleep') * 60, steps: +g('steps'), hf: +g('hf'), fb: g('fb'), sp: g('sp'), match: +g('match'), days: d.getAll('days').map(Number).filter(n => n !== +g('match')), t: [0, 1, 2].map(i => ({ k: +g(`t${i}k`), z: +g(`t${i}z`), i: +g(`t${i}i`) })) })); say('Ziele gespeichert.');
   }
   if (f.id === 'lform') {
     const k = g('t') === 'k', sets = k ? [...f.querySelectorAll('.set')].map(r => Object.fromEntries([...r.querySelectorAll('input')].map(i => [i.name, i.name === 'ex' ? i.value.trim() : +i.value || 0]))).filter(s => s.ex && s.reps) : [];
     const o = { t: g('t'), d: g('d'), min: +g('min'), rpe: +g('rpe') || null, foc: k ? g('foc') : null, note: g('note').trim(), sets }, old = edit; $('#sheet').close();
     if (!old) return addLog(o);
     if (old.from) return addLog({ ...o, wid: old.id, hr: old.hr });
-    put(s => s.log = s.log.map(x => x.id === old.id ? { ...x, ...o } : x)); say('Geändert.', () => put(s => s.log = s.log.map(x => x.id === old.id ? old : x)));
+    put(s => s.log = s.log.map(x => x.id === old.id ? { ...x, ...o, u: Date.now() } : x)); say('Geändert.', () => put(s => s.log = s.log.map(x => x.id === old.id ? { ...old, u: Date.now() } : x)));
   }
 });
 const scrub = e => { const p = e.target.closest?.('.plot'); if (!p) return; const g = p.closest('.ch'), a = p.querySelector('.area').getBoundingClientRect(), t = JSON.parse(g.dataset.tips), i = Math.max(0, Math.min(t.length - 1, Math.floor((e.clientX - a.left) / a.width * t.length))); g.querySelector('output').textContent = t[i]; p.querySelector('u').style.left = (i + .5) / t.length * 100 + '%'; p.querySelector('u').classList.add('on'); };
 document.addEventListener('pointermove', scrub); document.addEventListener('pointerdown', scrub);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && !$('#sheet').open && view !== 'mehr') draw(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) cloud(); if (!document.hidden && !$('#sheet').open && view !== 'mehr') draw(); });
+
+// Verschieben nur über die CSS-Reihenfolge: Würde das Element im Dokument wandern, bräche der Finger-Kontakt ab.
+let drag = null, over = null;
+document.addEventListener('pointerdown', e => { const g = e.target.closest?.('.grip'); if (!g) return; e.preventDefault(); drag = g.closest('.tile'); over = null; drag.classList.add('drag'); });
+document.addEventListener('pointermove', e => {
+  if (!drag) return; if (e.clientY < 90) scrollBy(0, -10); else if (e.clientY > innerHeight - 130) scrollBy(0, 10);
+  const o = document.elementsFromPoint(e.clientX, e.clientY).map(x => x.closest('.tile')).find(x => x && x !== drag) || null; if (o === over) return; over = o; if (!o) return;
+  const l = [...document.querySelectorAll('.tile')].sort((a, b) => a.style.order - b.style.order), to = l.indexOf(o); l.splice(l.indexOf(drag), 1); l.splice(to, 0, drag); l.forEach((x, i) => x.style.order = i);
+});
+const drop = () => { if (!drag) return; const o = [...document.querySelectorAll('.tile')].sort((a, b) => a.style.order - b.style.order).map(x => x.dataset.k); drag = null; setTile(T => { const m = Object.fromEntries(T.map(x => [x.k, x])), rest = T.filter(x => !o.includes(x.k)); T.splice(0, T.length, ...o.map(k => m[k]), ...rest); }); };
+document.addEventListener('pointerup', drop); document.addEventListener('pointercancel', drop);
 
 const V = { heute, training, schlaf, verlauf, mehr };
 function draw() {
+  if (drag) return; document.documentElement.dataset.theme = ['light', 'dark'].includes(S.set.theme) ? S.set.theme : 'auto';
   const k = document.activeElement?.dataset, a = k?.a && [k.a, k.v];
   $('main').innerHTML = (isDemo ? '<div class="demo"><span>Du siehst Beispieldaten.</span><button data-a="undemo">Beenden</button></div>' : '') + V[view](ctx());
-  $('main').className = view;
+  $('main').className = view; $('meta[name=theme-color]').content = getComputedStyle(document.body).backgroundColor;
   document.querySelectorAll('.tabs button').forEach(b => b.dataset.v === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   if (a) [...document.querySelectorAll('main [data-a]')].find(b => b.dataset.a === a[0] && b.dataset.v === a[1])?.focus({ preventScroll: true });
 }
 
 const back = takeLogin();
-draw();
+draw(); cloud();
 if (back === 'ok') loadGoogle(); else if (back) say(back); else if (S.set.client && token()) loadGoogle();
 if (new URLSearchParams(location.search).has('demo')) A.demo();
 navigator.storage?.persist?.();
