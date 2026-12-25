@@ -23,6 +23,7 @@ Im Browser des jeweiligen Geräts. Wer den Abgleich einschaltet, speichert zusä
 - `js/apple.js`: liest den Export aus Apple Health
 - `js/cloud.js`: Abgleich zwischen Geräten, Werte aus dem iPhone-Kurzbefehl
 - `js/data.js`: Speicher, Zusammenführen der Quellen, Erholungsregel
+- `js/drag.js`: Kacheln halten, ziehen und Platz machen lassen
 - `js/tiles.js`: welche Kacheln es gibt und ihre Startanordnung
 - `js/charts.js`, `js/app.js`, `app.css`: Oberfläche
 
