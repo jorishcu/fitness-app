@@ -10,6 +10,7 @@ import { demo } from './demo.js';
 
 const $ = q => document.querySelector(q), now = () => iso(new Date());
 let S = load(), isDemo = false, view = 'heute', metric = 'steps', range = 30, sel = null, exSel = null, busy = '', edit = null, t0, tc, syncing = false, editing = false;
+const VERSION = '25.12.2026, Nr. 4';
 const FOC = ['Unterkörper', 'Oberkörper', 'Ganzkörper'], PH = ['Winterpause', 'Vorbereitung', 'Saison'];
 const EX = {
   Unterkörper: [['Kniebeuge', 4, 6], ['Rumänisches Kreuzheben', 3, 8], ['Bulgarische Kniebeuge', 3, 8], ['Nordic Curls', 3, 5], ['Wadenheben', 3, 12]],
@@ -176,7 +177,7 @@ function mehr() {
     <fieldset class="seg"><legend>Trainingstage Fußball</legend>${[1, 2, 3, 4, 5, 6, 0].map(n => `<label><input type="checkbox" name="days" value="${n}" ${s.days.includes(n) ? 'checked' : ''}><span>${WD[n]}</span></label>`).join('')}</fieldset>
     <table class="goals"><thead><tr><th>Pro Woche</th><th>Kraft</th><th>Zone 2 (min)</th><th>Intervalle</th></tr></thead><tbody>${PH.map((p, i) => `<tr><th>${p}</th>${[['k', 7], ['z', 400], ['i', 3]].map(([k, m]) => `<td><input type="number" inputmode="numeric" name="t${i}${k}" value="${esc(s.t[i][k])}" min="0" max="${m}" required aria-label="${p}, ${N[k]}"></td>`).join('')}</tr>`).join('')}</tbody></table>
     <p class="mut">In der Winterpause steigt das Zone-2-Ziel jede Woche um 10 Minuten, bis höchstens 120. Faustformel für den Maximalpuls: 208 minus 0,7 mal Alter. Sie kann um 10 Schläge oder mehr danebenliegen.</p><button class="fill">Ziele speichern</button></form></section>
-  <section class="wide"><h2>Deine Daten</h2><p>${gl ? 'Alles liegt auf diesem Gerät und in deinem privaten Repository.' : 'Alles liegt nur in diesem Browser. Mit einer Sicherung nimmst du es auf ein anderes Gerät mit.'}</p><div class="act"><button data-a="backup">Sicherung speichern</button><label class="file"><input type="file" data-c="restore" accept=".json"><span>Sicherung laden</span></label><button data-a="demo">Mit Beispieldaten ansehen</button><button data-a="wipe">Auf diesem Gerät löschen</button></div></section></div>`;
+  <section class="wide"><h2>Deine Daten</h2><p>${gl ? 'Alles liegt auf diesem Gerät und in deinem privaten Repository.' : 'Alles liegt nur in diesem Browser. Mit einer Sicherung nimmst du es auf ein anderes Gerät mit.'}</p><div class="act"><button data-a="backup">Sicherung speichern</button><label class="file"><input type="file" data-c="restore" accept=".json"><span>Sicherung laden</span></label><button data-a="demo">Mit Beispieldaten ansehen</button><button data-a="wipe">Auf diesem Gerät löschen</button></div><p class="mut">Version ${VERSION}</p></section></div>`;
 }
 
 /* ---------- Eintragen ---------- */

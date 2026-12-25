@@ -7,6 +7,7 @@
 .c-orange,.c-lila,.c-limette,.c-gelb,.c-rosa,.c-mint,.c-blau{--on:#101010;--hi:#101010;--ink:#101010;--bg:#fff}
 .c-orange{--t:#ff6433;--dim:#d6451a}.c-lila{--t:#c4b5ff;--dim:#9581ee}.c-limette{--t:#d8f35f;--dim:#b3cd38}.c-gelb{--t:#ffd84a;--dim:#dcae14}.c-rosa{--t:#ffabd2;--dim:#ea78ae}.c-mint{--t:#93e8c4;--dim:#58c498}.c-blau{--t:#93caff;--dim:#559fe6}.c-schwarz{--t:light-dark(#101010,#262626);--on:#fff;--ink:#fff;--bg:#101010;--mut:#c4c4c4;--dim:#4d4d4d}.c-hell{--t:light-dark(#f2f2f2,#1a1a1a);--on:light-dark(#101010,#fff)}
 *{box-sizing:border-box;min-width:0}
+html,body{overflow-x:clip}
 body{margin:0;background:var(--bg);color:var(--ink);font:500 16px/1.45 Onest,system-ui,-apple-system,sans-serif;-webkit-text-size-adjust:100%;overflow-wrap:break-word}
 main{max-width:1060px;margin:auto;padding:0 14px calc(116px + env(safe-area-inset-bottom));display:grid;gap:10px}
 h1,h2,strong,dd,dt,p,ul,ol,figure{margin:0}h1{font-size:34px;font-weight:700;letter-spacing:-.045em;line-height:1.1}h2{font-size:17px;font-weight:600;line-height:1.25}strong{font-weight:700;letter-spacing:-.05em;line-height:1}
@@ -40,7 +41,7 @@ summary{cursor:pointer;font-weight:600;min-height:44px;display:flex;align-items:
 .wk{flex:1;order:1;display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:6px;min-height:0}.wk button{position:relative;z-index:2;display:grid;grid-template:1.200fr 26px 1fr/minmax(0,1fr);gap:3px;padding:0;background:none;color:inherit;border-radius:12px;align-items:stretch}.wk b{font-size:14px;line-height:26px;border-radius:13px;font-weight:600}.wk [aria-pressed=true] b{background:var(--on);color:var(--t)}
 .up{display:flex;flex-direction:column-reverse;gap:3px;min-height:0}.wk i{display:block;border-radius:8px;background:var(--on)}.wk .plan{background:none;border:2px solid var(--dim)}.dn{min-height:0}.dn i{background:var(--dim)}.s-gross>.in>.wkt{color:inherit}.t-load .key{font-size:14px}.t-load .in{gap:8px}
 .tile{scale:1}.edit .tile{scale:.95;transition:scale .22s cubic-bezier(.3,1.6,.5,1),box-shadow .22s;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none;cursor:grab}.edit .in{pointer-events:none}
-.edit .press{scale:.91;transition:scale .38s ease-out}.edit .drag{scale:1.05;z-index:5;box-shadow:0 22px 50px light-dark(#0000004d,#000);cursor:grabbing}.edit .drop{z-index:5;transition:translate .24s cubic-bezier(.25,1.2,.4,1),scale .24s,box-shadow .24s}
+.edit .press{scale:.91;transition:scale .38s ease-out}.edit .drag{scale:1.05;z-index:5;box-shadow:0 22px 50px light-dark(#0000004d,#000);cursor:grabbing}.edit .drop{z-index:5;transition:scale .3s,box-shadow .3s}
 .rm{position:absolute;z-index:3;left:-16px;top:-16px;width:44px;height:44px;min-height:0;padding:0;background:none}.rm svg{width:27px;height:27px;padding:4px;border-radius:14px;background:var(--ink);color:var(--bg);box-shadow:0 0 0 3px var(--page);stroke-width:3.500}.tile .rm{--ink:light-dark(#101010,#fff);--bg:light-dark(#fff,#101010);--page:light-dark(#fff,#000)}.edit .drag .rm,.edit .press .rm{opacity:0}.rm{transition:opacity .15s}
 .pop .tile{animation:pop .36s cubic-bezier(.3,1.500,.5,1)}@keyframes pop{0%{scale:1}45%{scale:.92}}
 .editing .tabs{display:none}.done{position:fixed;z-index:6;left:0;right:0;bottom:calc(18px + env(safe-area-inset-bottom)*.6);display:grid;place-items:center;pointer-events:none}.done button{pointer-events:auto;min-height:60px;padding:0 44px;border-radius:30px;font-size:17px;box-shadow:0 0 0 6px var(--bg)}
@@ -83,4 +84,4 @@ dialog{--sheet:light-dark(#fff,#1a1a1a);--pick:light-dark(#101010,#fff);--field:
 
 @media(min-width:700px){.tiles{grid-template-columns:repeat(4,minmax(0,1fr))}.top{padding-top:36px}h1{font-size:44px}.tile .in{padding:22px}dialog{margin:auto;border-radius:32px}dialog.cfg{margin:auto auto 18px}}
 @media(min-width:860px){.two{grid-template-columns:1fr 1fr}.two .wide{grid-column:1/-1}.hist{columns:2;column-gap:44px}.hist li{break-inside:avoid}}
-@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+@media(prefers-reduced-motion:reduce){*:not(.tile){transition:none!important}*{animation:none!important}}
