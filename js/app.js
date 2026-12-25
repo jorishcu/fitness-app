@@ -1,7 +1,8 @@
 import { WD, WL, N, MIN, iso, dt, add, diff, wd, mon, fmt, phase, plan, lab, why } from './plan.js';
 import { load, save, clean, merged, sessions, readiness, val, span, mean, e1rm } from './data.js';
 import { chart, spark, night, clock, esc, STG } from './charts.js';
-import { login, takeLogin, token, forget, sync, home } from './google.js';
+import { login, takeLogin, token, forget, sync, home, recentPulse } from './google.js';
+import { canLive, start, stop, zoneOf, perMinute, ZONES } from './pulse.js';
 import { readApple } from './apple.js';
 import { link, unlink, connect, cloudSync, merge } from './cloud.js';
 import { COLORS, SIZES, TILES, layout } from './tiles.js';
@@ -10,7 +11,7 @@ import { demo } from './demo.js';
 
 const $ = q => document.querySelector(q), now = () => iso(new Date());
 let S = load(), isDemo = false, view = 'heute', metric = 'steps', range = 30, sel = null, exSel = null, busy = '', edit = null, t0, tc, syncing = false, editing = false;
-const VERSION = '25.12.2026, Nr. 4';
+const VERSION = '25.12.2026, Nr. 5';
 const FOC = ['Unterkörper', 'Oberkörper', 'Ganzkörper'], PH = ['Winterpause', 'Vorbereitung', 'Saison'];
 const EX = {
   Unterkörper: [['Kniebeuge', 4, 6], ['Rumänisches Kreuzheben', 3, 8], ['Bulgarische Kniebeuge', 3, 8], ['Nordic Curls', 3, 5], ['Wadenheben', 3, 12]],
@@ -56,8 +57,39 @@ const topEx = o => Object.keys(o).sort((a, b) => Object.keys(o[b]).length - Obje
 /* Kleine Grafiken in den Kacheln: nur Vordergrundfarbe, damit jede Kachelfarbe passt. */
 const bars = (v, goal) => { const m = Math.max(goal || 0, ...v.map(q => q || 0)); return `<div class="vb" aria-hidden="true">${v.map((q, i) => `<i class="${i === v.length - 1 ? 'on' : ''}" style="height:${q ? Math.max(8, q / m * 100) : 4}%"></i>`).join('')}</div>`; };
 const pills = p => `<div class="vp" aria-hidden="true">${Array.from({ length: 10 }, (_, i) => `<i class="${p * 10 >= i + .95 ? 'on' : ''}"></i>`).join('')}</div>`;
-const line = v => { const b = v.filter(q => q != null); if (b.length < 2) return '<div class="vl"></div>'; const lo = Math.min(...b), d = Math.max(...b) - lo || 1, p = v.map((q, i) => q == null ? null : [i / (v.length - 1) * 100, 92 - (q - lo) / d * 84]).filter(Boolean); return `<svg class="vl" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M${p.map((q, i) => i ? `C${(p[i - 1][0] + q[0]) / 2} ${p[i - 1][1]} ${(p[i - 1][0] + q[0]) / 2} ${q[1]} ${q[0]} ${q[1]}` : q.join(' ')).join('')}"/></svg>`; };
+const line = (v, attr = '') => { const b = v.filter(q => q != null); if (b.length < 2) return `<div class="vl" ${attr}></div>`; const lo = Math.min(...b), d = Math.max(...b) - lo || 1, p = v.map((q, i) => q == null ? null : [i / (v.length - 1) * 100, 92 - (q - lo) / d * 84]).filter(Boolean); return `<svg class="vl" ${attr} viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true"><path d="M${p.map((q, i) => i ? `C${(p[i - 1][0] + q[0]) / 2} ${p[i - 1][1]} ${(p[i - 1][0] + q[0]) / 2} ${q[1]} ${q[0]} ${q[1]}` : q.join(' ')).join('')}"/></svg>`; };
 const big = s => { const m = s.match(/^([\d.,]+)\s?(.*)$/); return m && !/^h /.test(m[2]) ? `<strong>${m[1]}${m[2] ? `<small>${m[2]}</small>` : ''}</strong>` : `<strong>${s}</strong>`; };
+
+/* Puls: live per Bluetooth, sonst der letzte Stand von Google. Wird direkt in die Seite geschrieben, ohne alles neu zu zeichnen. */
+const P = { pts: [], live: [], state: 'aus' }; let demoBeat = 0;
+try { P.pts = JSON.parse(localStorage.getItem('fit.pulse')).filter(x => x[0] > 0 && x[1] > 0); } catch {}
+const isLive = () => P.state !== 'aus';
+const pulseNow = () => { const l = isLive() ? P.live : isDemo ? [] : P.pts; return l.at(-1); };
+const pulseVals = n => isLive() ? P.live.filter(x => x[0] > Date.now() - 12e4).map(x => x[1]) : isDemo ? [] : P.pts.slice(-n).map(x => x[1]);
+const pulseSrc = () => { const p = pulseNow(); return P.state === 'live' ? 'Live' : P.state === 'sucht' ? 'Verbinde …' : P.state === 'weg' ? 'Kein Signal' : p ? agoTxt(p[0]) : ''; };
+const HEART = '<svg class="heart" data-p="heart" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.500C5 15.500 2.500 12 2.500 8.300A4.800 4.800 0 0 1 12 6.500a4.800 4.800 0 0 1 9.500 1.800c0 3.700-2.500 7.200-9.500 12.200z"/></svg>';
+function paintPulse() {
+  const p = pulseNow(), on = P.state === 'live', put1 = (k, f) => document.querySelectorAll(`[data-p="${k}"]`).forEach(f);
+  put1('bpm', e => e.textContent = p ? p[1] : '–'); put1('src', e => { e.textContent = pulseSrc(); e.classList.toggle('live', on); });
+  put1('heart', e => { e.classList.toggle('beat', on); if (on && p) e.style.setProperty('--beat', (60 / p[1]).toFixed(2) + 's'); });
+  put1('line', e => { e.outerHTML = line(pulseVals(60), 'data-p="line"'); });
+  const z = p ? zoneOf(p[1], S.set.hf) : -1; put1('zone', e => e.textContent = p ? ZONES[z][1] : ''); put1('bar', e => [...e.children].forEach((q, i) => q.classList.toggle('on', i === z)));
+  const l = P.live.map(x => x[1]); put1('sum', e => { e.innerHTML = l.length > 5 ? [['Dauer', clock((P.live.at(-1)[0] - P.live[0][0]) / 1000)], ['Schnitt', Math.round(mean(l))], ['Höchster', Math.max(...l)]].map(x => `<div><dt>${x[0]}</dt><dd>${x[1]}</dd></div>`).join('') : ''; });
+}
+const onPulse = { beat: b => { P.live.push([Date.now(), b]); if (P.live.length > 2e4) P.live.shift(); P.state = 'live'; paintPulse(); }, state: s => { const was = isLive(); P.state = s; paintPulse(); if (was !== isLive() && $('#sheet').classList.contains('pulse')) pulseSheet(); } };
+async function pollPulse() {
+  if (isDemo || document.hidden || isLive() || !token()) return;
+  try { const m = perMinute(await recentPulse()); if (m.length) { P.pts = m; localStorage.setItem('fit.pulse', JSON.stringify(m)); paintPulse(); } } catch (e) { console.warn('Puls', e); }
+}
+setInterval(() => { pollPulse(); if (!isLive()) document.querySelectorAll('[data-p=src]').forEach(e => e.textContent = pulseSrc()); }, 6e4);
+function pulseSheet() {
+  $('#sheet').className = 'pulse';
+  $('#sheet').innerHTML = `<div class="sheet"><header><h2>Puls</h2><button data-a="close">Schließen</button></header>
+  <div class="now c-${layout(S.set.tiles).find(q => q.k === 'puls').c}"><p><span data-p="src"></span></p><strong>${HEART}<span data-p="bpm"></span></strong><p data-p="zone"></p>${line([], 'data-p="line"')}<div class="zb" data-p="bar" aria-hidden="true">${ZONES.map(() => '<i></i>').join('')}</div></div><dl class="sum" data-p="sum"></dl>
+  ${isLive() ? '<div class="act"><button data-a="plstop">Live beenden</button></div>' : canLive() ? `<div class="act"><button class="fill" data-a="plstart">Live verbinden</button></div><p class="mut">Vorher in der Google-Health-App: Verbindungen, Fitbit Air, „Herzfrequenz teilen“ einschalten.</p>`
+    : `<section><h2>Sekundengenau live</h2><p>Safari darf kein Bluetooth. Mit dem kostenlosen Browser Bluefy geht es:</p><ol><li>Öffne die Google-Health-App, tippe auf Verbindungen, dann Fitbit Air, und schalte „Herzfrequenz teilen“ ein.</li><li>Lade <a href="https://apps.apple.com/app/id1492822055" target="_blank" rel="noopener">Bluefy</a> aus dem App Store und erlaub Bluetooth.</li><li>Kopier die Adresse und öffne sie in Bluefy. Tippe dort auf „Live verbinden“ und wähle dein Fitbit.</li></ol><div class="act"><button class="fill" data-a="plurl">Adresse kopieren</button></div></section><p class="mut">Hier siehst du den letzten Wert von Google Health. Er ist meist ein paar Minuten alt und wird jede Minute neu geholt, solange du angemeldet bist.</p>`}</div>`;
+  paintPulse(); if (!$('#sheet').open) $('#sheet').showModal();
+}
 
 function week(c) {
   const { R, D, t, L } = c, W = R.W, mins = d => L.filter(x => x.d === d).reduce((a, x) => a + x.min, 0) + R.P[d].reduce((a, x) => a + (x.min || 90), 0), top = Math.max(120, ...W.map(mins)), s = sel && W.includes(sel) ? sel : t;
@@ -67,6 +99,7 @@ function week(c) {
 // Inhalt einer Kachel: [HTML, Aktion beim Antippen, Wert dazu]
 function face(k, s, c) {
   const { t, R, D, L, own } = c;
+  if (k === 'puls') return [`<h2>Puls<small data-p="src" class="${P.state === 'live' ? 'live' : ''}">${pulseSrc()}</small></h2>${s === 'flach' ? '' : line(pulseVals(60), 'data-p="line"')}<strong>${HEART}<span data-p="bpm">${pulseNow()?.[1] ?? '–'}</span></strong>${s === 'gross' ? '<p data-p="zone"></p>' : ''}`, 'puls'];
   if (M[k]) {
     const [n, , f, type] = M[k], a = span(D, k, t, s === 'gross' ? 14 : 7), i = span(D, k, t, 14).findLastIndex(v => v != null), all = span(D, k, t, 14), v = all[i], goal = k === 'steps' ? S.set.steps : k === 'sleep' ? S.set.sleep : null;
     const go = k === 'sleep' ? ['go', 'schlaf'] : ['metric', k], when = i < 0 || i === 13 ? '' : i === 12 ? 'gestern' : dt(add(t, i - 13)).toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' });
@@ -200,6 +233,7 @@ const addLog = x => { const y = { id: nid(), note: '', rpe: null, foc: null, set
 /* ---------- Daten laden ---------- */
 async function loadGoogle() {
   if (busy) return; if (!token()) return login(S.set.client);
+  pollPulse();
   busy = 'Lade Fitbit-Daten …'; draw();
   const to = now(), from = S.google.at ? add(iso(new Date(S.google.at)), -7) : add(to, -89);
   try {
@@ -213,15 +247,17 @@ async function loadApple(file) {
   try { const r = await readApple(file, n => { document.querySelectorAll('.sync span').forEach(e => e.textContent = `Lese Export … ${n} MB`); }); busy = ''; put(s => s.apple = { ...r, at: Date.now() }); say(`Apple Health eingelesen, Tage mit Werten: ${Object.keys(r.days).length}.`); }
   catch (e) { busy = ''; draw(); say(e.message); }
 }
-const leaveDemo = () => { isDemo = false; S = load(); draw(); };
+const leaveDemo = () => { isDemo = false; clearInterval(demoBeat); P.live = []; P.state = 'aus'; S = load(); draw(); };
 const real = () => { if (isDemo) { say('In den Beispieldaten geht das nicht. Tippe oben auf Beenden.'); return false; } return true; };
 
 /* ---------- Bedienung ---------- */
 const A = {
+  puls: pulseSheet, plurl: () => navigator.clipboard.writeText(home() + '#puls').then(() => say('Adresse kopiert.'), () => say('Kopieren ging nicht.')), plstop: () => { stop(); onPulse.state('aus'); },
+  plstart: () => { P.live = []; start(onPulse).catch(e => e.name === 'NotFoundError' ? 0 : say('Das Fitbit antwortet nicht. Ist „Herzfrequenz teilen“ an und das Armband in der Nähe?')); },
   today, tile: tileSheet, edittiles: () => { editing = !editing; draw(); $('.tiles').classList.add('pop'); if (editing) scrollTo(0, 0); }, show: v => slide(() => setTile(T => { const i = T.findIndex(x => x.k === v), [x] = T.splice(i, 1); x.on = true; T.splice(T.findLastIndex(y => y.on) + 1, 0, x); })),
   hide: v => slide(() => setTile(T => T.find(x => x.k === v).on = false)), resettiles: () => { const old = S.set.tiles; slide(() => setS(s => { s.tiles = null; })); say('Startanordnung wiederhergestellt.', () => setS(s => { s.tiles = old; })); },
   go: v => { view = v; sel = null; editing = false; draw(); scrollTo(0, 0); }, metric: v => { const same = view === 'verlauf'; metric = v; view = 'verlauf'; draw(); if (!same) scrollTo(0, 0); }, day: v => { sel = v; draw(); },
-  sync: () => real() && loadGoogle(), demo: () => { S = demo(now()); isDemo = true; view = 'heute'; draw(); scrollTo(0, 0); }, undemo: leaveDemo,
+  sync: () => real() && loadGoogle(), demo: () => { S = demo(now()); isDemo = true; clearInterval(demoBeat); P.live = []; let b = 128; demoBeat = setInterval(() => { b += Math.round((Math.random() - .5) * 5 + (132 - b) * .08); onPulse.beat(b); }, 1000); view = 'heute'; draw(); scrollTo(0, 0); }, undemo: leaveDemo,
   done: v => { if ($('#sheet').open) $('#sheet').close(); const x = ctx().R.P[now()][+v]; addLog({ t: x.t, min: x.min || MIN[x.t], foc: x.foc || null, d: now() }); },
   log: v => { const x = v !== undefined ? ctx().R.P[now()][+v] : { t: 'k' }; sheet({ t: x.t, foc: x.foc, min: x.min || MIN[x.t], d: now(), sets: [] }); },
   edit: v => { const x = sessions(S).find(y => y.id === v); if (x) sheet(x, x); },
@@ -262,7 +298,7 @@ document.addEventListener('submit', e => {
 });
 const scrub = e => { const p = e.target.closest?.('.plot'); if (!p) return; const g = p.closest('.ch'), a = p.querySelector('.area').getBoundingClientRect(), t = JSON.parse(g.dataset.tips), i = Math.max(0, Math.min(t.length - 1, Math.floor((e.clientX - a.left) / a.width * t.length))); g.querySelector('output').textContent = t[i]; p.querySelector('u').style.left = (i + .5) / t.length * 100 + '%'; p.querySelector('u').classList.add('on'); };
 document.addEventListener('pointermove', scrub); document.addEventListener('pointerdown', scrub);
-document.addEventListener('visibilitychange', () => { if (!document.hidden) cloud(); if (!document.hidden && !$('#sheet').open && view !== 'mehr') draw(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { cloud(); pollPulse(); } if (!document.hidden && !$('#sheet').open && view !== 'mehr') draw(); });
 
 enableDrag(o => setTile(T => { const m = Object.fromEntries(T.map(x => [x.k, x])), rest = T.filter(x => !o.includes(x.k)); T.splice(0, T.length, ...o.map(k => m[k]), ...rest); }));
 document.addEventListener('keydown', e => { const n = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key], k = n && e.target.closest?.('.edit .hit')?.dataset.v; if (k) { e.preventDefault(); slide(() => shift(k, n)); } });
@@ -272,7 +308,7 @@ function draw() {
   if (dragging()) return; document.body.classList.toggle('editing', editing); document.documentElement.dataset.theme = ['light', 'dark'].includes(S.set.theme) ? S.set.theme : 'auto';
   const k = document.activeElement?.dataset, a = k?.a && [k.a, k.v];
   $('main').innerHTML = (isDemo ? '<div class="demo"><span>Du siehst Beispieldaten.</span><button data-a="undemo">Beenden</button></div>' : '') + V[view](ctx());
-  $('main').className = view; $('meta[name=theme-color]').content = getComputedStyle(document.body).backgroundColor;
+  $('main').className = view; paintPulse(); $('meta[name=theme-color]').content = getComputedStyle(document.body).backgroundColor;
   document.querySelectorAll('.tabs button').forEach(b => b.dataset.v === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
   if (a) [...document.querySelectorAll('main [data-a]')].find(b => b.dataset.a === a[0] && b.dataset.v === a[1])?.focus({ preventScroll: true });
 }
@@ -281,5 +317,6 @@ const back = takeLogin();
 draw(); cloud();
 if (back === 'ok') loadGoogle(); else if (back) say(back); else if (S.set.client && token()) loadGoogle();
 if (new URLSearchParams(location.search).has('demo')) A.demo();
+if (location.hash === '#puls') pulseSheet();
 navigator.storage?.persist?.();
 navigator.serviceWorker?.register('sw.js').catch(() => {});

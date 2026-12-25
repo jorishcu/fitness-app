@@ -75,6 +75,16 @@ export function workoutOf(p) {
   const a = +new Date(e.interval.startTime), b = +new Date(e.interval.endTime), m = e.metricsSummary || {};
   return { id: 'g' + a, start: a, d: day(e.interval.civilStartTime) || iso(new Date(a)), type: e.exerciseType || '', min: Math.round((parseFloat(e.activeDuration) || (b - a) / 1000) / 60), hr: n(m.averageHeartRateBeatsPerMinute), kcal: n(m.caloriesKcal) };
 }
+// Pulsmessungen der letzten Stunden, neueste zuletzt. So frisch wie der letzte Abgleich zwischen Armband und Google-Health-App.
+export async function recentPulse(hours = 3) {
+  const from = new Date(Date.now() - hours * 36e5), out = []; let page = '';
+  do {
+    const q = new URLSearchParams({ pageSize: 10000, filter: `heart_rate.sample_time.physical_time >= "${from.toISOString()}"`, ...(page && { pageToken: page }) }), j = await call('heart-rate/dataPoints?' + q);
+    for (const p of j.dataPoints || []) { const t = +new Date(p.heartRate?.sampleTime?.physicalTime), b = n(p.heartRate?.beatsPerMinute); if (t >= +from && b) out.push([t, b]); }
+    page = j.nextPageToken;
+  } while (page && out.length < 20000);
+  return out.sort((a, b) => a[0] - b[0]);
+}
 const sum = v => Object.values(v || {}).reduce((a, x) => a + (n(x) || 0), 0);
 
 export async function sync(from, to) {
