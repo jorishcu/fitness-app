@@ -4,6 +4,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 const { plan, DEF, add } = await import('../js/plan.js');
+if (!globalThis.document) globalThis.document = {};
 const { sessions, readiness, clean, merged } = await import('../js/data.js');
 const { readApple } = await import('../js/apple.js');
 const g = await import('../js/google.js');
@@ -65,5 +66,16 @@ const { layout, TILES } = await import('../js/tiles.js');
 test('Kacheln: Startanordnung, neue Kacheln erscheinen ausgeblendet, Unfug fliegt raus', () => {
   assert.ok(layout(null).filter(x => x.on).length > 5);
   const T = layout([{ k: 'steps', s: 'breit', c: 'rosa', on: true }, { k: 'steps', on: true }, { k: 'x' }, { k: 'load', s: 'klein', c: '"><b>', on: true }]);
-  assert.equal(T.length, Object.keys(TILES).length); assert.deepEqual(T[0], { k: 'steps', s: 'breit', c: 'rosa', on: true }); assert.deepEqual([T[1].s, T[1].c], ['gross', 'hell']); assert.equal(T.filter(x => x.on).length, 2);
+  assert.equal(T.length, Object.keys(TILES).length); assert.equal(T.shift().k, 'puls'); assert.deepEqual(T[0], { k: 'steps', s: 'breit', c: 'rosa', on: true }); assert.deepEqual([T[1].s, T[1].c], ['gross', 'hell']); assert.equal(T.filter(x => x.on).length, 2);
+});
+const { readBeat, zoneOf, perMinute } = await import('../js/pulse.js');
+test('Puls: 1 und 2 Byte, ohne Hautkontakt, Zonen, Minutenmittel', () => {
+  const v = (...b) => new DataView(Uint8Array.from(b).buffer);
+  assert.deepEqual([readBeat(v(0, 72)), readBeat(v(6, 141)), readBeat(v(17, 44, 1, 0, 4)), readBeat(v(4, 90))], [72, 141, 300, 0]);
+  assert.deepEqual([zoneOf(60, 195), zoneOf(125, 195), zoneOf(190, 195)], [0, 2, 5]);
+  assert.deepEqual(perMinute([[65000, 80], [61000, 60], [125000, 90]]), [[60000, 70], [120000, 90]]);
+});
+test('Neue Puls-Kachel erscheint auch bei eigener Anordnung, bleibt aber weg, wenn man sie ausblendet', () => {
+  assert.deepEqual([layout([{ k: 'steps', on: true }])[0].k, layout([{ k: 'steps', on: true }])[0].on], ['puls', true]);
+  assert.equal(layout([{ k: 'steps', on: true }, { k: 'puls', on: false }]).find(x => x.k === 'puls').on, false);
 });

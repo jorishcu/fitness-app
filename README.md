@@ -22,6 +22,7 @@ Im Browser des jeweiligen Geräts. Wer den Abgleich einschaltet, speichert zusä
 - `js/google.js`: Fitbit-Daten aus der Google Health API
 - `js/apple.js`: liest den Export aus Apple Health
 - `js/cloud.js`: Abgleich zwischen Geräten, Werte aus dem iPhone-Kurzbefehl
+- `js/pulse.js`: Live-Puls per Bluetooth
 - `js/data.js`: Speicher, Zusammenführen der Quellen, Erholungsregel
 - `js/drag.js`: Kacheln halten, ziehen und Platz machen lassen
 - `js/tiles.js`: welche Kacheln es gibt und ihre Startanordnung
