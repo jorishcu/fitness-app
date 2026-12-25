@@ -5,6 +5,7 @@ import { login, takeLogin, token, forget, sync, home } from './google.js';
 import { readApple } from './apple.js';
 import { link, unlink, connect, cloudSync, merge } from './cloud.js';
 import { COLORS, SIZES, TILES, layout } from './tiles.js';
+import { enableDrag, dragging, slide } from './drag.js';
 import { demo } from './demo.js';
 
 const $ = q => document.querySelector(q), now = () => iso(new Date());
@@ -67,7 +68,7 @@ function face(k, s, c) {
   const { t, R, D, L, own } = c;
   if (M[k]) {
     const [n, , f, type] = M[k], a = span(D, k, t, s === 'gross' ? 14 : 7), i = span(D, k, t, 14).findLastIndex(v => v != null), all = span(D, k, t, 14), v = all[i], goal = k === 'steps' ? S.set.steps : k === 'sleep' ? S.set.sleep : null;
-    const go = k === 'sleep' ? ['go', 'schlaf'] : ['metric', k], when = i < 0 || i === 13 ? '' : i === 12 ? 'gestern' : fmt(add(t, i - 13));
+    const go = k === 'sleep' ? ['go', 'schlaf'] : ['metric', k], when = i < 0 || i === 13 ? '' : i === 12 ? 'gestern' : dt(add(t, i - 13)).toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' });
     if (v == null) return [`<h2>${n}</h2><p class="none">Noch keine Werte</p>`, ...go];
     const viz = s === 'flach' ? '' : k === 'steps' && s === 'klein' ? pills(v / goal) : type === 'bar' ? bars(a, goal) : line(s === 'klein' ? all.slice(-10) : all), m = mean(all.slice(0, i));
     return [`<h2>${n}${when ? `<small>${when}</small>` : ''}</h2>${viz}${big(f(v))}${s === 'gross' ? `<p>${m == null ? '' : `Dein Schnitt: ${f(m)}`}${goal ? `. Ziel: ${f(goal)}` : ''}</p>` : ''}`, ...go];
@@ -94,22 +95,25 @@ const themeSeg = () => `<fieldset class="seg"><legend>Aussehen</legend>${[['auto
 function heute(c) {
   const T = layout(S.set.tiles), on = T.filter(x => x.on), off = T.filter(x => !x.on), has = Object.keys(c.D).length;
   const state = busy || (S.google.at ? 'Fitbit ' + agoTxt(S.google.at) : S.apple.at ? 'Apple Health ' + agoTxt(S.apple.at) : '');
-  return `<header class="top"><div><h1>Heute</h1><p>${dt(c.t).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}${state ? `<span class="state">${state}</span>` : ''}</p></div><div class="act">${S.set.client && !isDemo && !editing && !busy ? '<button class="ico" data-a="sync" aria-label="Fitbit aktualisieren"><svg viewBox="0 0 24 24"><path d="M19.5 12a7.500 7.500 0 1 1-2.200-5.300L19.500 9M19.500 4v5h-5"/></svg></button>' : ''}<button class="${editing ? 'fill' : ''}" data-a="edittiles">${editing ? 'Fertig' : 'Anpassen'}</button></div></header>
-  ${editing ? '<p class="hint">Zieh Kacheln am Griff an ihren Platz. Tippe eine an, um Größe und Farbe zu ändern.</p>' : ''}
+  return `<header class="top"><div><h1>Heute</h1><p>${dt(c.t).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}${state ? `<span class="state">${state}</span>` : ''}</p></div><div class="act">${S.set.client && !isDemo && !editing && !busy ? '<button class="ico" data-a="sync" aria-label="Fitbit aktualisieren"><svg viewBox="0 0 24 24"><path d="M19.5 12a7.500 7.500 0 1 1-2.200-5.300L19.500 9M19.500 4v5h-5"/></svg></button>' : ''}${editing ? '' : '<button data-a="edittiles">Anpassen</button>'}</div></header>
+  ${editing ? '<p class="hint">Halte eine Kachel gedrückt und zieh sie an ihren Platz. Tippe sie an, um Größe und Farbe zu ändern.</p>' : ''}
   ${!has && !editing ? `<article class="hero c-schwarz"><h2>Fitbit verbinden</h2><p>Dann füllen sich die Kacheln mit Schlaf, Schritten und Puls.</p><div class="act"><button class="fill" data-a="go" data-v="mehr">Verbinden</button><button data-a="demo">Beispieldaten ansehen</button></div></article>` : ''}
-  <div class="tiles ${editing ? 'edit' : ''}">${on.map((x, i) => { const [h, a, v] = face(x.k, x.s, c), n = TILES[x.k][0]; return `<article class="tile s-${x.s} c-${x.c} t-${x.k}" style="order:${i}" data-k="${x.k}">${a && !editing ? `<button class="hit" data-a="${a}" ${v ? `data-v="${v}"` : ''} aria-label="${n} öffnen"></button>` : ''}<div class="in" ${editing ? 'inert' : ''}>${h}</div>${editing ? `<button class="hit" data-a="tile" data-v="${x.k}" aria-label="${n} anpassen"></button><span class="grip" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M5 9h14M5 15h14"/></svg></span>` : ''}</article>`; }).join('')}</div>
-  ${editing ? `<section><h2>Ausgeblendet</h2>${off.length ? `<div class="chips wrap">${off.map(x => `<button data-a="show" data-v="${x.k}">+ ${TILES[x.k][0]}</button>`).join('')}</div>` : '<p>Alle Kacheln sind sichtbar.</p>'}</section><section>${themeSeg()}<div class="act"><button data-a="resettiles">Startanordnung wiederherstellen</button></div></section>` : ''}`;
+  <div class="tiles ${editing ? 'edit' : ''}">${on.map((x, i) => { const [h, a, v] = face(x.k, x.s, c), n = TILES[x.k][0]; return `<article class="tile s-${x.s} c-${x.c} t-${x.k}" style="order:${i}" data-k="${x.k}" data-s="${x.s}">${a && !editing ? `<button class="hit" data-a="${a}" ${v ? `data-v="${v}"` : ''} aria-label="${n} öffnen"></button>` : ''}<div class="in" ${editing ? 'inert' : ''}>${h}</div>${editing ? `<button class="hit" data-a="tile" data-v="${x.k}" aria-label="${n} anpassen, mit den Pfeiltasten verschieben"></button><button class="rm" data-a="hide" data-v="${x.k}" aria-label="${n} ausblenden"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>` : ''}</article>`; }).join('')}</div>
+  ${editing ? `<section><h2>Ausgeblendet</h2>${off.length ? `<div class="chips wrap">${off.map(x => `<button data-a="show" data-v="${x.k}">+ ${TILES[x.k][0]}</button>`).join('')}</div>` : '<p>Alle Kacheln sind sichtbar.</p>'}</section><section>${themeSeg()}<div class="act"><button data-a="resettiles">Startanordnung wiederherstellen</button></div></section><div class="done"><button class="fill" data-a="edittiles">Fertig</button></div>` : ''}`;
 }
 const setTile = f => setS(s => { const T = layout(s.tiles); f(T); s.tiles = T; });
 function tileSheet(k) {
-  const x = layout(S.set.tiles).find(y => y.k === k), d = TILES[k], seg = (name, o, v) => Object.entries(o).map(([q, l]) => `<label><input type="radio" name="${name}" value="${q}" data-k="${k}" ${q === v ? 'checked' : ''}><span class="${name === 'tcol' ? 'sw c-' + q : ''}">${l}</span></label>`).join('');
-  $('#sheet').innerHTML = `<div class="sheet"><header><h2>${d[0]}</h2><button data-a="close">Fertig</button></header>${d[1].length > 1 ? `<fieldset class="seg"><legend>Größe</legend>${seg('tsize', Object.fromEntries(d[1].map(q => [q, SIZES[q]])), x.s)}</fieldset>` : ''}<fieldset class="seg"><legend>Farbe</legend>${seg('tcol', COLORS, x.c)}</fieldset><div class="act"><button data-a="tup" data-v="${k}">Nach vorne</button><button data-a="tdown" data-v="${k}">Nach hinten</button><button data-a="hide" data-v="${k}">Ausblenden</button></div></div>`;
-  if (!$('#sheet').open) $('#sheet').showModal();
+  const x = layout(S.set.tiles).find(y => y.k === k), d = TILES[k], opt = (name, q, v, h) => `<label><input type="radio" name="${name}" value="${q}" data-k="${k}" ${q === v ? 'checked' : ''}>${h}</label>`;
+  $('#sheet').className = 'cfg';
+  $('#sheet').innerHTML = `<div class="sheet"><header><h2>${d[0]}</h2><button data-a="close">Fertig</button></header>${d[1].length > 1 ? `<fieldset class="seg szs"><legend>Größe</legend>${d[1].map(q => opt('tsize', q, x.s, `<span><i class="g-${q}"></i>${SIZES[q]}</span>`)).join('')}</fieldset>` : ''}<fieldset class="seg sws"><legend>Farbe</legend>${Object.keys(COLORS).map(q => opt('tcol', q, x.c, `<span class="sw c-${q}"><b class="vh">${COLORS[q]}</b></span>`)).join('')}</fieldset></div>`;
+  if (!$('#sheet').open) $('#sheet').showModal(); reveal(k);
 }
+// Holt die Kachel über das Menü, damit man die Änderung sofort sieht.
+const reveal = k => { const e = $(`.tile[data-k="${k}"]`); if (e) scrollTo({ top: scrollY + e.parentElement.getBoundingClientRect().top + e.offsetTop - 40, behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' }); };
 const shift = (k, n) => setTile(T => { const v = T.filter(x => x.on), i = v.findIndex(x => x.k === k), o = v[i + n]; if (!o) return; const a = T.indexOf(v[i]), b = T.indexOf(o);[T[a], T[b]] = [T[b], T[a]]; });
 function today() {
   const c = ctx(), { t, R, L, r, own, v } = c, rs = why(t, S.set, L, v, R, c.src); if (!own && r.v != null) rs.unshift(...r.why);
-  $('#sheet').innerHTML = `<div class="sheet"><header><h2>Heute</h2><button data-a="close">Schließen</button></header><ul>${[...L.filter(x => x.d === t).map(x => `${lab(x)} geschafft, ${x.min} min`), ...rs].map(y => `<li>${esc(y)}</li>`).join('')}</ul>${R.P[t].map((x, i) => `<section><h2>${esc(lab(x))}</h2><ul class="dots">${how(x).map(y => `<li>${y}</li>`).join('')}</ul><div class="act"><button class="fill" data-a="done" data-v="${i}">Erledigt</button><button data-a="log" data-v="${i}">${x.t === 'k' ? 'Mit Gewichten eintragen' : 'Eintragen'}</button></div></section>`).join('')}${R.P[t].length ? '' : '<div class="act"><button class="fill" data-a="log">Training eintragen</button></div>'}</div>`;
+  $('#sheet').className = ''; $('#sheet').innerHTML = `<div class="sheet"><header><h2>Heute</h2><button data-a="close">Schließen</button></header><ul>${[...L.filter(x => x.d === t).map(x => `${lab(x)} geschafft, ${x.min} min`), ...rs].map(y => `<li>${esc(y)}</li>`).join('')}</ul>${R.P[t].map((x, i) => `<section><h2>${esc(lab(x))}</h2><ul class="dots">${how(x).map(y => `<li>${y}</li>`).join('')}</ul><div class="act"><button class="fill" data-a="done" data-v="${i}">Erledigt</button><button data-a="log" data-v="${i}">${x.t === 'k' ? 'Mit Gewichten eintragen' : 'Eintragen'}</button></div></section>`).join('')}${R.P[t].length ? '' : '<div class="act"><button class="fill" data-a="log">Training eintragen</button></div>'}</div>`;
   if (!$('#sheet').open) $('#sheet').showModal();
 }
 function rows(c, keys) {
@@ -181,7 +185,7 @@ const lastSet = ex => [...S.log].sort((a, b) => a.d < b.d ? 1 : -1).flatMap(x =>
 const suggest = foc => EX[foc].map(([ex, n, reps]) => setRow({ ex, n, reps, kg: lastSet(ex)?.kg })).join('');
 function sheet(x, old) {
   edit = old || null; const foc = x.foc || 'Unterkörper';
-  $('#sheet').innerHTML = `<form id="lform" method="dialog"><header><h2>${old ? 'Eintrag ändern' : 'Training eintragen'}</h2><button type="button" data-a="close">Abbrechen</button></header>
+  $('#sheet').className = ''; $('#sheet').innerHTML = `<form id="lform" method="dialog"><header><h2>${old ? 'Eintrag ändern' : 'Training eintragen'}</h2><button type="button" data-a="close">Abbrechen</button></header>
   <fieldset class="seg"><legend>Was?</legend>${Object.keys(N).map(k => `<label><input type="radio" name="t" value="${k}" ${k === x.t ? 'checked' : ''}><span>${N[k]}</span></label>`).join('')}</fieldset>
   <div class="g"><label class="fld">Tag<input type="date" name="d" value="${x.d}" max="${now()}" required></label><label class="fld">Minuten<input type="number" inputmode="numeric" name="min" min="1" max="400" value="${esc(x.min)}" required></label><label class="fld">Anstrengung<select name="rpe">${[['', 'Keine Angabe'], [2, 'Leicht'], [4, 'Mittel'], [6, 'Anstrengend'], [8, 'Sehr hart'], [10, 'Alles gegeben']].map(([v, l]) => `<option value="${v}" ${v === (x.rpe || '') ? 'selected' : ''}>${l}</option>`).join('')}</select></label></div>
   <div class="gym"><fieldset class="seg"><legend>Schwerpunkt</legend>${FOC.map(f => `<label><input type="radio" name="foc" value="${f}" ${f === foc ? 'checked' : ''}><span>${f}</span></label>`).join('')}</fieldset><p class="mut">Entferne mit ×, was du nicht gemacht hast. Ohne Gewicht bleibt kg leer.</p><div id="sets">${old ? x.sets.map(setRow).join('') : suggest(foc)}</div><button type="button" data-a="addset">Übung hinzufügen</button></div>
@@ -213,8 +217,8 @@ const real = () => { if (isDemo) { say('In den Beispieldaten geht das nicht. Tip
 
 /* ---------- Bedienung ---------- */
 const A = {
-  today, tile: tileSheet, edittiles: () => { editing = !editing; draw(); scrollTo(0, 0); }, show: v => setTile(T => { const i = T.findIndex(x => x.k === v), [x] = T.splice(i, 1); x.on = true; T.splice(T.findLastIndex(y => y.on) + 1, 0, x); }),
-  hide: v => { $('#sheet').close(); setTile(T => T.find(x => x.k === v).on = false); }, tup: v => shift(v, -1), tdown: v => shift(v, 1), resettiles: () => { const old = S.set.tiles; setS(s => { s.tiles = null; }); say('Startanordnung wiederhergestellt.', () => setS(s => { s.tiles = old; })); },
+  today, tile: tileSheet, edittiles: () => { editing = !editing; draw(); $('.tiles').classList.add('pop'); if (editing) scrollTo(0, 0); }, show: v => slide(() => setTile(T => { const i = T.findIndex(x => x.k === v), [x] = T.splice(i, 1); x.on = true; T.splice(T.findLastIndex(y => y.on) + 1, 0, x); })),
+  hide: v => slide(() => setTile(T => T.find(x => x.k === v).on = false)), resettiles: () => { const old = S.set.tiles; slide(() => setS(s => { s.tiles = null; })); say('Startanordnung wiederhergestellt.', () => setS(s => { s.tiles = old; })); },
   go: v => { view = v; sel = null; editing = false; draw(); scrollTo(0, 0); }, metric: v => { const same = view === 'verlauf'; metric = v; view = 'verlauf'; draw(); if (!same) scrollTo(0, 0); }, day: v => { sel = v; draw(); },
   sync: () => real() && loadGoogle(), demo: () => { S = demo(now()); isDemo = true; view = 'heute'; draw(); scrollTo(0, 0); }, undemo: leaveDemo,
   done: v => { if ($('#sheet').open) $('#sheet').close(); const x = ctx().R.P[now()][+v]; addLog({ t: x.t, min: x.min || MIN[x.t], foc: x.foc || null, d: now() }); },
@@ -230,7 +234,7 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-a]')
 document.addEventListener('change', async e => {
   const t = e.target, c = t.dataset.c, f = t.files?.[0];
   if (t.name === 'theme') setS(s => s.theme = t.value);
-  else if (t.name === 'tsize' || t.name === 'tcol') setTile(T => T.find(x => x.k === t.dataset.k)[t.name === 'tsize' ? 's' : 'c'] = t.value);
+  else if (t.name === 'tsize' || t.name === 'tcol') { slide(() => setTile(T => T.find(x => x.k === t.dataset.k)[t.name === 'tsize' ? 's' : 'c'] = t.value)); reveal(t.dataset.k); }
   else if (t.name === 'feel') setS(s => s.feel = { d: now(), v: +t.value });
   else if (t.name === 'range') { range = +t.value; draw(); }
   else if (c === 'ex') { exSel = t.value; draw(); }
@@ -259,20 +263,12 @@ const scrub = e => { const p = e.target.closest?.('.plot'); if (!p) return; cons
 document.addEventListener('pointermove', scrub); document.addEventListener('pointerdown', scrub);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) cloud(); if (!document.hidden && !$('#sheet').open && view !== 'mehr') draw(); });
 
-// Verschieben nur über die CSS-Reihenfolge: Würde das Element im Dokument wandern, bräche der Finger-Kontakt ab.
-let drag = null, over = null;
-document.addEventListener('pointerdown', e => { const g = e.target.closest?.('.grip'); if (!g) return; e.preventDefault(); drag = g.closest('.tile'); over = null; drag.classList.add('drag'); });
-document.addEventListener('pointermove', e => {
-  if (!drag) return; if (e.clientY < 90) scrollBy(0, -10); else if (e.clientY > innerHeight - 130) scrollBy(0, 10);
-  const o = document.elementsFromPoint(e.clientX, e.clientY).map(x => x.closest('.tile')).find(x => x && x !== drag) || null; if (o === over) return; over = o; if (!o) return;
-  const l = [...document.querySelectorAll('.tile')].sort((a, b) => a.style.order - b.style.order), to = l.indexOf(o); l.splice(l.indexOf(drag), 1); l.splice(to, 0, drag); l.forEach((x, i) => x.style.order = i);
-});
-const drop = () => { if (!drag) return; const o = [...document.querySelectorAll('.tile')].sort((a, b) => a.style.order - b.style.order).map(x => x.dataset.k); drag = null; setTile(T => { const m = Object.fromEntries(T.map(x => [x.k, x])), rest = T.filter(x => !o.includes(x.k)); T.splice(0, T.length, ...o.map(k => m[k]), ...rest); }); };
-document.addEventListener('pointerup', drop); document.addEventListener('pointercancel', drop);
+enableDrag(o => setTile(T => { const m = Object.fromEntries(T.map(x => [x.k, x])), rest = T.filter(x => !o.includes(x.k)); T.splice(0, T.length, ...o.map(k => m[k]), ...rest); }));
+document.addEventListener('keydown', e => { const n = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key], k = n && e.target.closest?.('.edit .hit')?.dataset.v; if (k) { e.preventDefault(); slide(() => shift(k, n)); } });
 
 const V = { heute, training, schlaf, verlauf, mehr };
 function draw() {
-  if (drag) return; document.documentElement.dataset.theme = ['light', 'dark'].includes(S.set.theme) ? S.set.theme : 'auto';
+  if (dragging()) return; document.body.classList.toggle('editing', editing); document.documentElement.dataset.theme = ['light', 'dark'].includes(S.set.theme) ? S.set.theme : 'auto';
   const k = document.activeElement?.dataset, a = k?.a && [k.a, k.v];
   $('main').innerHTML = (isDemo ? '<div class="demo"><span>Du siehst Beispieldaten.</span><button data-a="undemo">Beenden</button></div>' : '') + V[view](ctx());
   $('main').className = view; $('meta[name=theme-color]').content = getComputedStyle(document.body).backgroundColor;

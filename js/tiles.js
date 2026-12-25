@@ -1,6 +1,19 @@
 // Kacheln der Heute-Seite: welche es gibt, wie sie aussehen dürfen und die Startanordnung.
 export const COLORS = { orange: 'Orange', lila: 'Lila', limette: 'Limette', gelb: 'Gelb', rosa: 'Rosa', mint: 'Mint', blau: 'Blau', schwarz: 'Schwarz', hell: 'Neutral' };
 export const SIZES = { klein: 'Klein', flach: 'Flach', breit: 'Breit', gross: 'Groß' };
+// Spalten × Reihen im Raster
+const SPAN = { klein: [1, 2], flach: [2, 1], breit: [2, 2], gross: [2, 3] };
+// Rechnet nach, wohin der Browser die Kacheln legt (grid-auto-flow: dense): jede in die erste freie Lücke.
+export function pack(sizes, cols) {
+  const used = new Set();
+  return sizes.map(s => {
+    const [w, h] = SPAN[s];
+    for (let r = 0; ; r++) for (let c = 0; c + w <= cols; c++) {
+      const cells = Array.from({ length: w * h }, (_, i) => (r + Math.floor(i / w)) * cols + c + i % w);
+      if (!cells.some(x => used.has(x))) { cells.forEach(x => used.add(x)); return { c, r, w, h }; }
+    }
+  });
+}
 const W = Object.keys(SIZES);
 // Name, erlaubte Größen, Startgröße, Startfarbe, anfangs sichtbar
 export const TILES = {
