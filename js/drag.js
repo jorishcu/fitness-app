@@ -1,50 +1,72 @@
-// Kacheln verschieben: halten, anheben, ziehen. Die anderen machen Platz.
+// Kacheln verschieben: halten, anheben, ziehen. Alles bewegt sich über Federn, die Bild für Bild gerechnet werden.
+// Absichtlich ohne CSS-Übergänge für den Weg: Die lassen sich mitten in der Bewegung nicht sauber umlenken.
 import { pack } from './tiles.js';
 
-const HOLD = 380, GAP = 10, ROW = 88, runs = new WeakMap(), all = () => [...document.querySelectorAll('.tile')];
+const HOLD = 380, GAP = 10, ROW = 88, all = () => [...document.querySelectorAll('.tile')];
 const mid = e => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; };
+// „Bewegung reduzieren“: Kacheln gleiten weiter, damit man sieht, wer wohin rückt, aber ohne Nachfedern und Neigung.
 const calm = () => matchMedia('(prefers-reduced-motion:reduce)').matches;
 
-// Führt eine Änderung aus und lässt jede Kachel von ihrem alten an ihren neuen Platz gleiten.
-export function slide(change) {
-  const old = new Map(all().map(e => [e.dataset.k, mid(e)]));
-  all().forEach(e => runs.get(e)?.cancel()); change(); if (calm()) return;
-  for (const e of all()) {
-    if (e.classList.contains('drag')) continue;
-    const a = old.get(e.dataset.k), b = mid(e);
-    if (!a) e.animate([{ scale: .6, opacity: 0 }, {}], { duration: 260, easing: 'ease-out' });
-    else if (Math.hypot(a[0] - b[0], a[1] - b[1]) > 1) runs.set(e, e.animate([{ translate: `${a[0] - b[0]}px ${a[1] - b[1]}px` }, { translate: '0px 0px' }], { duration: 340, easing: 'cubic-bezier(.25,1.25,.4,1)' }));
+// Abstand jeder Kachel von ihrem Rasterplatz, nach Name statt Element, damit Neuzeichnen die Bewegung nicht abbricht.
+const springs = new Map(); let d = null, mute = false, last = 0;
+const wake = () => { if (!last) { last = performance.now(); requestAnimationFrame(tick); } };
+function tick(now) {
+  const dt = Math.min(.04, Math.max(0, now - last) / 1000), K = 210, C = calm() ? 29 : 20; last = now;
+  if (d?.on) follow(now, dt);
+  for (const [k, s] of springs) {
+    for (let i = 0; i < 4; i++) for (const a of ['x', 'y']) { s['v' + a] += (-K * s[a] - C * s['v' + a]) * dt / 4; s[a] += s['v' + a] * dt / 4; }
+    const e = document.querySelector(`.tile[data-k="${k}"]`), rest = Math.hypot(s.x, s.y) < .3 && Math.hypot(s.vx, s.vy) < 6;
+    if (rest || !e) { springs.delete(k); if (e) { e.style.transform = ''; e.classList.remove('drop'); } } else e.style.transform = `translate3d(${s.x}px,${s.y}px,0)`;
   }
+  if (springs.size || d?.on) requestAnimationFrame(tick); else last = 0;
+}
+// Führt eine Änderung aus und lässt jede Kachel von dort, wo sie gerade ist, an ihren neuen Platz federn.
+export function slide(change) {
+  const held = d?.on ? d.el : null, old = new Map(all().filter(e => e !== held).map(e => [e.dataset.k, mid(e)]));
+  for (const e of all()) if (e !== held) e.style.transform = '';
+  change();
+  for (const e of all()) {
+    if (e === held) continue; const k = e.dataset.k, a = old.get(k), b = mid(e), s = springs.get(k);
+    if (!a) { if (!calm()) e.animate([{ scale: .6, opacity: 0 }, {}], { duration: 260, easing: 'ease-out' }); continue; }
+    const x = a[0] - b[0], y = a[1] - b[1]; if (!s && Math.hypot(x, y) < 1) continue;
+    springs.set(k, { x, y, vx: s?.vx || 0, vy: s?.vy || 0 }); e.style.transform = `translate3d(${x}px,${y}px,0)`;
+  }
+  if (springs.size) wake();
 }
 
-let d = null, mute = false;
+// Mitte des Rasterplatzes, den die gehaltene Kachel in dieser Reihenfolge bekäme
+const slot = (list, box, cols) => { const w = (box.width - GAP * (cols - 1)) / cols, p = pack(list.map(e => e.dataset.s), cols)[list.indexOf(d.el)]; return [p.c * (w + GAP) + (p.w * (w + GAP) - GAP) / 2, p.r * (ROW + GAP) + (p.h * (ROW + GAP) - GAP) / 2]; };
+function follow(now, dt) {
+  if (d.cy < 90) scrollBy(0, -(90 - d.cy) / 7); else if (d.cy > innerHeight - 110) scrollBy(0, (d.cy - innerHeight + 110) / 7);
+  const grid = d.el.parentElement, box = grid.getBoundingClientRect(), x = d.cx - d.gx - box.left, y = d.cy - d.gy - box.top;
+  if (now - d.swap > 120) {
+    const cols = getComputedStyle(grid).gridTemplateColumns.split(' ').length, list = all().sort((a, b) => a.style.order - b.style.order), cur = list.indexOf(d.el), rest = list.filter(e => e !== d.el);
+    const put = i => [...rest.slice(0, i), d.el, ...rest.slice(i)], cost = i => { const [a, b] = slot(put(i), box, cols); return Math.hypot(a - x, b - y) + Math.abs(i - cur) * .01; };
+    let best = cur, min = cost(cur) - 14;
+    for (let i = 0; i <= rest.length; i++) { const c = cost(i); if (c < min) { min = c; best = i; } }
+    if (best !== cur) { d.swap = now; slide(() => put(best).forEach((e, i) => e.style.order = i)); }
+  }
+  // Die Kachel hängt mit etwas Gewicht am Finger und neigt sich in die Zugrichtung.
+  const f = 1 - Math.exp(-dt / .035), px = d.px, py = d.py; d.px += (x - px) * f; d.py += (y - py) * f;
+  if (dt) { d.vx = (d.px - px) / dt; d.vy = (d.py - py) / dt; }
+  d.tilt += ((calm() ? 0 : Math.max(-5, Math.min(5, d.vx * .008))) - d.tilt) * (1 - Math.exp(-dt / .07));
+  d.el.style.transform = `translate3d(${d.px - d.el.offsetLeft - d.el.offsetWidth / 2}px,${d.py - d.el.offsetTop - d.el.offsetHeight / 2}px,0) rotate(${d.tilt}deg)`;
+}
+
 export const dragging = () => !!d?.on;
 export function enableDrag(onDrop) {
   const quit = () => { clearTimeout(d.timer); d.el.classList.remove('press'); d = null; };
   const lift = () => {
-    clearTimeout(d.timer); const [x, y] = mid(d.el); d.on = mute = true; d.gx = d.x - x; d.gy = d.y - y; d.swap = 0;
-    d.el.classList.remove('press'); d.el.classList.add('drag'); navigator.vibrate?.(12); requestAnimationFrame(frame);
+    clearTimeout(d.timer); const el = d.el, k = el.dataset.k, [x, y] = mid(el), box = el.parentElement.getBoundingClientRect();
+    springs.delete(k); Object.assign(d, { on: true, gx: d.x - x, gy: d.y - y, px: x - box.left, py: y - box.top, vx: 0, vy: 0, tilt: 0, swap: 0 }); mute = true;
+    el.classList.remove('press', 'drop'); el.classList.add('drag'); navigator.vibrate?.(12); wake();
   };
-  // Mitte des Rasterplatzes, den die Kachel in dieser Reihenfolge bekäme
-  const slot = (list, box, cols) => { const w = (box.width - GAP * (cols - 1)) / cols, p = pack(list.map(e => e.dataset.s), cols)[list.indexOf(d.el)]; return [p.c * (w + GAP) + (p.w * (w + GAP) - GAP) / 2, p.r * (ROW + GAP) + (p.h * (ROW + GAP) - GAP) / 2]; };
-  function frame(now) {
-    if (!d?.on || d.end) return;
-    if (d.cy < 90) scrollBy(0, -(90 - d.cy) / 7); else if (d.cy > innerHeight - 110) scrollBy(0, (d.cy - innerHeight + 110) / 7);
-    const grid = d.el.parentElement, box = grid.getBoundingClientRect(), x = d.cx - d.gx - box.left, y = d.cy - d.gy - box.top;
-    if (now - d.swap > 140) {
-      const cols = getComputedStyle(grid).gridTemplateColumns.split(' ').length, list = all().sort((a, b) => a.style.order - b.style.order), cur = list.indexOf(d.el), rest = list.filter(e => e !== d.el);
-      const cost = i => { const l = rest.toSpliced(i, 0, d.el), [a, b] = slot(l, box, cols); return Math.hypot(a - x, b - y) + Math.abs(i - cur) * .01; };
-      let best = cur, min = cost(cur) - 14;
-      for (let i = 0; i <= rest.length; i++) { const c = cost(i); if (c < min) { min = c; best = i; } }
-      if (best !== cur) { d.swap = now; slide(() => rest.toSpliced(best, 0, d.el).forEach((e, i) => e.style.order = i)); }
-    }
-    d.el.style.translate = `${x - d.el.offsetLeft - d.el.offsetWidth / 2}px ${y - d.el.offsetTop - d.el.offsetHeight / 2}px`;
-    requestAnimationFrame(frame);
-  }
   const drop = e => {
-    if (!d || d.end || e.pointerId !== d.id) return; if (!d.on) return quit();
-    d.end = true; d.el.classList.replace('drag', 'drop'); d.el.style.translate = '0px 0px'; setTimeout(() => mute = false, 80);
-    setTimeout(() => { const keys = all().sort((a, b) => a.style.order - b.style.order).map(x => x.dataset.k); d = null; onDrop(keys); }, calm() ? 0 : 240);
+    if (!d || e.pointerId !== d.id) return; if (!d.on) return quit();
+    const el = d.el, x = d.px - el.offsetLeft - el.offsetWidth / 2, y = d.py - el.offsetTop - el.offsetHeight / 2;
+    el.classList.replace('drag', 'drop'); springs.set(el.dataset.k, { x, y, vx: d.vx, vy: d.vy });
+    // Solange d.on gilt, wird nur gespeichert und nicht neu gezeichnet: Die Kacheln stehen schon richtig.
+    onDrop(all().sort((a, b) => a.style.order - b.style.order).map(q => q.dataset.k)); d = null; wake(); setTimeout(() => mute = false, 80);
   };
   document.addEventListener('pointerdown', e => {
     const el = e.target.closest?.('.edit .tile'); if (!el || d || !e.isPrimary || e.button || e.target.closest('.rm')) return;
