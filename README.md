@@ -7,10 +7,10 @@ Persönliche Web-App für Training, Schlaf, Schritte und Erholung. Läuft auf Ha
 | Bereich | Was du dort findest |
 | --- | --- |
 | Heute | Kacheln aus klarem Glas, Größe und Reihenfolge frei wählbar |
-| Training | Wochenplan, Einheiten mit Übungen und Gewichten, Kraftwerte, Minuten pro Woche |
+| Training | Eigener Gym-Plan, selbst gebaute Woche, Kalender mit Erkennung von Training, Spiel und Turnier, Kraftwerte, Belastung pro Woche |
 | Schlaf | Letzte Nacht mit Phasen, 14 Nächte, Schlafzeiten |
 | Verlauf | Jeder Messwert über Woche, Monat, 3 Monate oder Jahr |
-| Mehr | Fitbit und Apple Health verbinden, Ziele, Saison, Sicherung |
+| Mehr | Aussehen, Fitbit und Apple Health verbinden, Ziele, Sicherung |
 
 ## Wo die Daten liegen
 
@@ -18,11 +18,12 @@ Im Browser des jeweiligen Geräts. Wer den Abgleich einschaltet, speichert zusä
 
 ## Aufbau
 
-- `js/plan.js`: Trainingslogik aus dem ersten Dashboard
+- `js/plan.js`: eigener Gym-Plan, eigene Woche und Hinweise zum Tag
 - `js/google.js`: Fitbit-Daten aus der Google Health API
 - `js/apple.js`: liest den Export aus Apple Health
 - `js/cloud.js`: Abgleich zwischen Geräten, Werte aus dem iPhone-Kurzbefehl
 - `js/glass.js`: schwebende Glas-Leiste, Wischen zwischen den Bereichen, Tönung und Dichte des Glases
+- `js/calendar.js`: Kalender-Dateien (.ics) und Kurzbefehl lesen, erkennen, was Sport ist
 - `js/pulse.js`: Live-Puls per Bluetooth. Auf iPhone und iPad braucht Safari dafür die kostenlose Erweiterung [beacio](https://apps.apple.com/app/id6761301368)
 - `js/data.js`: Speicher, Zusammenführen der Quellen, Erholungsregel
 - `js/drag.js`: Kacheln halten, ziehen und Platz machen lassen

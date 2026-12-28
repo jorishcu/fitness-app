@@ -1,6 +1,6 @@
 // Erfundene Beispieldaten, damit man die App ohne Fitbit ansehen kann. Werden nie gespeichert.
 import { empty } from './data.js';
-import { add, wd } from './plan.js';
+import { add, mon, wd } from './plan.js';
 export function demo(today) {
   let s = 7; const r = () => (s = s * 16807 % 2147483647) / 2147483647, g = (m, d) => m + (r() + r() + r() - 1.5) * d, S = empty(), D = S.google.days;
   S.google.at = Date.now() - 12 * 6e4;
@@ -16,5 +16,10 @@ export function demo(today) {
     if (soccer) S.log.push({ ...b, id: 'f' + i, t: w === 0 ? 's' : 'f', min: 90 });
     if (cardio) S.google.workouts.push({ id: 'g' + i, start: +new Date(d + 'T18:00'), d, type: 'BIKING', min: Math.round(g(45, 8)), hr: 131, kcal: 420 });
   }
+  // Erfundener Kalender: Sport und anderes gemischt, damit man die Erkennung sieht
+  const m = mon(today), ev = [], put = (d, s, m, n) => ev.push({ id: 'k' + ev.length, d, s, m, n, c: 'Beispiel' });
+  for (let w = 0; w < 8; w++) { const a = n => add(m, w * 7 + n); put(a(1), 1110, 90, 'Mannschaftstraining'); put(a(3), 1110, 90, 'Mannschaftstraining'); put(a(2), 1140, 60, 'Mannschaftsbesprechung'); if (w % 2) put(a(6), 840, 180, 'Testspiel gegen SV Beispielstadt'); }
+  put(add(m, 5), 600, 360, 'Hallenturnier'); put(add(m, 8), 930, 45, 'Zahnarzt'); put(add(m, 12), null, 1440, 'Geburtstag Oma');
+  S.cal = { ev, at: Date.now() - 36e5 };
   return S;
 }
