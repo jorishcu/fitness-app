@@ -2,7 +2,7 @@ import { WD, WL, N, MIN, iso, dt, add, diff, wd, mon, fmt, phase, plan, lab, why
 import { load, save, clean, merged, sessions, readiness, val, span, mean, e1rm } from './data.js';
 import { chart, spark, night, clock, esc, STG } from './charts.js';
 import { login, takeLogin, token, forget, sync, home, recentPulse } from './google.js';
-import { canLive, start, resume, stop, zoneOf, perMinute, ZONES } from './pulse.js';
+import { canLive, known, recall, start, search, resume, stop, zoneOf, perMinute, ZONES } from './pulse.js';
 import { readApple } from './apple.js';
 import { link, unlink, connect, cloudSync, merge } from './cloud.js';
 import { COLORS, SIZES, TILES, layout } from './tiles.js';
@@ -11,7 +11,7 @@ import { demo } from './demo.js';
 
 const $ = q => document.querySelector(q), now = () => iso(new Date());
 let S = load(), isDemo = false, view = 'heute', metric = 'steps', range = 30, sel = null, exSel = null, busy = '', edit = null, t0, tc, syncing = false, editing = false;
-const VERSION = '28.12.2026, Nr. 6';
+const VERSION = '28.12.2026, Nr. 7';
 const FOC = ['Unterkörper', 'Oberkörper', 'Ganzkörper'], PH = ['Winterpause', 'Vorbereitung', 'Saison'];
 const EX = {
   Unterkörper: [['Kniebeuge', 4, 6], ['Rumänisches Kreuzheben', 3, 8], ['Bulgarische Kniebeuge', 3, 8], ['Nordic Curls', 3, 5], ['Wadenheben', 3, 12]],
@@ -92,12 +92,13 @@ function liveHelp() {
 }
 // Im Puls-Fenster melden, denn die normale Meldung läge dahinter
 const tell = t => { const e = $('#sheet').open && $('#sheet .tell'); e ? e.textContent = t : say(t); };
-const liveError = e => /not enabled/i.test(e.message) ? tell('Tippe neben der Adresse auf das Seitenmenü, dann auf beacio und „Enable Web Bluetooth“.') : /reload this page|activation timed out/i.test(e.message) ? tell('Lade die Seite neu und tippe noch einmal auf „Live verbinden“.') : e.name === 'NotFoundError' ? 0 : tell('Das Fitbit antwortet nicht. Ist „Herzfrequenz teilen“ an und das Armband in der Nähe?');
+const liveError = e => /not enabled/i.test(e.message) ? tell('Tippe neben der Adresse auf das Seitenmenü, dann auf beacio und „Enable Web Bluetooth“.') : /reload this page|activation timed out/i.test(e.message) ? tell('Lade die Seite neu und tippe noch einmal auf „Live verbinden“.') : e.name === 'NotFoundError' ? 0 : tell('Das Fitbit antwortet nicht. Schalte in Google Health „Herzfrequenz teilen“ kurz aus und wieder ein. Prüf auch, ob gerade ein anderes Gerät verbunden ist.');
 function pulseSheet() {
   $('#sheet').className = 'pulse';
   $('#sheet').innerHTML = `<div class="sheet"><header><h2>Puls</h2><button data-a="close">Schließen</button></header>
   <div class="now c-${layout(S.set.tiles).find(q => q.k === 'puls').c}"><p><span data-p="src"></span></p><strong>${HEART}<span data-p="bpm"></span></strong><p data-p="zone"></p>${line([], 'data-p="line"')}<div class="zb" data-p="bar" aria-hidden="true">${ZONES.map(() => '<i></i>').join('')}</div></div><dl class="sum" data-p="sum"></dl><p class="tell" role="status"></p>
-  ${isLive() ? '<div class="act"><button data-a="plstop">Live beenden</button></div>' : canLive() ? `<div class="act"><button class="fill" data-a="plstart">Live verbinden</button></div><p class="mut">Fitbit nicht in der Liste? ${SHARE}</p>` : liveHelp()}</div>`;
+  ${isLive() ? '<div class="act"><button data-a="plstop">Live beenden</button></div>' : canLive() ? known() ? '<div class="act"><button class="fill" data-a="plstart">Live verbinden</button><button data-a="plsearch">Neu suchen</button></div><p class="mut">Verbindet direkt mit deinem Fitbit, ohne Suche.</p>'
+    : `<div class="act"><button class="fill" data-a="plstart">Live verbinden</button></div><section><h2>Fitbit nicht in der Liste?</h2><ol><li>${SHARE}</li><li>Lass die Seite „Herzfrequenz teilen“ offen, wechsle hierher und such noch einmal.</li><li>Trenne es von anderen Geräten und Apps. Es teilt den Puls immer nur mit einem.</li></ol><p>Danach merkt sich die App dein Fitbit.</p></section>` : liveHelp()}</div>`;
   paintPulse(); if (!$('#sheet').open) $('#sheet').showModal();
 }
 
@@ -263,7 +264,7 @@ const real = () => { if (isDemo) { say('In den Beispieldaten geht das nicht. Tip
 /* ---------- Bedienung ---------- */
 const A = {
   puls: pulseSheet, plurl: () => navigator.clipboard.writeText(home() + '#puls').then(() => tell('Adresse kopiert.'), () => tell('Kopieren ging nicht.')), plstop: () => { stop(true); onPulse.state('aus'); }, plreload: () => { location.hash = 'puls'; location.reload(); },
-  plstart: () => { tell(''); P.live = []; start(onPulse).catch(liveError); },
+  plstart: () => { tell(''); P.live = []; start(onPulse).catch(liveError); }, plsearch: () => { tell(''); P.live = []; search(onPulse).catch(liveError); },
   today, tile: tileSheet, edittiles: () => { editing = !editing; draw(); $('.tiles').classList.add('pop'); if (editing) scrollTo(0, 0); }, show: v => slide(() => setTile(T => { const i = T.findIndex(x => x.k === v), [x] = T.splice(i, 1); x.on = true; T.splice(T.findLastIndex(y => y.on) + 1, 0, x); })),
   hide: v => slide(() => setTile(T => T.find(x => x.k === v).on = false)), resettiles: () => { const old = S.set.tiles; slide(() => setS(s => { s.tiles = null; })); say('Startanordnung wiederhergestellt.', () => setS(s => { s.tiles = old; })); },
   go: v => { view = v; sel = null; editing = false; draw(); scrollTo(0, 0); }, metric: v => { const same = view === 'verlauf'; metric = v; view = 'verlauf'; draw(); if (!same) scrollTo(0, 0); }, day: v => { sel = v; draw(); },
@@ -327,10 +328,10 @@ const back = takeLogin();
 draw(); cloud();
 if (back === 'ok') loadGoogle(); else if (back) say(back); else if (S.set.client && token()) loadGoogle();
 if (new URLSearchParams(location.search).has('demo')) A.demo();
-const live = () => { if (!isDemo) resume(onPulse, location.hash === '#puls'); };
+const live = async () => { await recall(); if ($('#sheet').open && $('#sheet').classList.contains('pulse') && !isLive()) pulseSheet(); if (!isDemo) resume(onPulse, location.hash === '#puls'); };
 if (location.hash === '#puls') pulseSheet();
 live();
 // beacio kann sich erst nach dem Laden der Seite melden
-addEventListener('beacio:extension:ready', () => { if ($('#sheet').open && $('#sheet').classList.contains('pulse') && !isLive()) pulseSheet(); live(); });
+addEventListener('beacio:extension:ready', live);
 navigator.storage?.persist?.();
 navigator.serviceWorker?.register('sw.js').catch(() => {});
