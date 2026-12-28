@@ -95,3 +95,7 @@ test('Live-Puls: gemerktes Armband braucht keine Suche, verbindet nach Abbruch n
   stop(); await search(on); assert.equal(asked, 2); stop();
   d.gatt.connect = async () => { throw new Error('weg'); }; seen(); await assert.rejects(start(on)); assert.deepEqual([seen(), known()], [['sucht', 'aus'], true]);
 });
+test('Aussehen: kaputte oder fehlende Werte fallen auf klares Glas zurück', async () => {
+  const { look } = await import('../js/glass.js');
+  assert.deepEqual([look({}), look({ tint: 'constructor', glass: 500 }), look({ tint: 'eis', glass: 0 })], [{ c: 'klar', a: 30 }, { c: 'klar', a: 30 }, { c: 'eis', a: 0 }]);
+});
