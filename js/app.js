@@ -77,7 +77,7 @@ function paintPulse() {
   const z = p ? zoneOf(p[1], S.set.hf) : -1; put1('zone', e => e.textContent = p ? ZONES[z][1] : ''); put1('bar', e => [...e.children].forEach((q, i) => q.classList.toggle('on', i === z)));
   const l = P.live.map(x => x[1]); put1('sum', e => { e.innerHTML = l.length > 5 ? [['Dauer', clock((P.live.at(-1)[0] - P.live[0][0]) / 1000)], ['Schnitt', Math.round(mean(l))], ['Höchster', Math.max(...l)]].map(x => `<div><dt>${x[0]}</dt><dd>${x[1]}</dd></div>`).join('') : ''; });
 }
-const onPulse = { beat: b => { P.live.push([Date.now(), b]); if (P.live.length > 2e4) P.live.shift(); P.state = 'live'; paintPulse(); }, state: s => { const was = isLive(); P.state = s; paintPulse(); if (was !== isLive() && $('#sheet').classList.contains('pulse')) pulseSheet(); } };
+const onPulse = { beat: b => { P.live.push([Date.now(), b]); if (P.live.length > 2e4) P.live.shift(); P.state = 'live'; paintPulse(); }, state: s => { const was = isLive(); P.state = s; paintPulse(); if (was !== isLive() && $('#sheet').open && $('#sheet').classList.contains('pulse')) pulseSheet(); } };
 async function pollPulse() {
   if (isDemo || document.hidden || isLive() || !token()) return;
   try { const m = perMinute(await recentPulse()); if (m.length) { P.pts = m; localStorage.setItem('fit.pulse', JSON.stringify(m)); paintPulse(); } } catch (e) { console.warn('Puls', e); }
@@ -89,7 +89,7 @@ function liveHelp() {
   const last = '<p class="mut">Hier siehst du den letzten Wert von Google Health. Er ist meist ein paar Minuten alt.</p>';
   if (!IOS) return `<section><h2>Sekundengenau live</h2><p>Dieser Browser kann kein Bluetooth. Öffne die App in Chrome oder Edge.</p></section>${last}`;
   if (navigator.standalone) return `<section><h2>Sekundengenau live</h2><p>Das geht nur in Safari, nicht über das Symbol auf dem Homescreen.</p><div class="act"><a class="fill" href="x-safari-${home()}#puls">In Safari öffnen</a><button data-a="plurl">Adresse kopieren</button></div></section>${last}`;
-  return `<section><h2>Einmal einrichten</h2><ol><li>${SHARE}</li><li>Lade die kostenlose App <a href="https://apps.apple.com/app/id6761301368" target="_blank" rel="noopener">beacio</a>. Sie bringt Safari Bluetooth bei.</li><li>Tippe hier in Safari neben der Adresse auf das Seitenmenü, dann auf „Erweiterungen verwalten“, und schalte beacio ein.</li><li>Tippe im selben Menü auf beacio und erlaube es immer für diese Website.</li><li>Lade die Seite neu. Dann steht hier „Live verbinden“.</li></ol><div class="act"><button class="fill" data-a="plreload">Seite neu laden</button></div></section>${last}`;
+  return `<section><h2>Einmal einrichten</h2><ol><li>${SHARE}</li><li>Lade die kostenlose App <a href="https://apps.apple.com/app/id6761301368" target="_blank" rel="noopener">beacio</a>. Sie bringt Safari Bluetooth bei.</li><li>Tippe neben der Adresse auf das Seitenmenü (iPad: Puzzle-Symbol), dann auf „Erweiterungen verwalten“, und schalte beacio ein. Ist der Schalter grau, schalte erst in den Einstellungen unter Bildschirmzeit die Beschränkungen aus.</li><li>Tippe im selben Menü direkt auf beacio und erlaube es immer für diese Website. Der Schalter allein reicht nicht.</li><li>Lade die Seite neu. Dann steht hier „Live verbinden“.</li></ol><div class="act"><button class="fill" data-a="plreload">Seite neu laden</button></div></section>${last}`;
 }
 // Im Puls-Fenster melden, denn die normale Meldung läge dahinter
 const tell = t => { const e = $('#sheet').open && $('#sheet .tell'); e ? e.textContent = t : say(t); };
