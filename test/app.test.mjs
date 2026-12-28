@@ -146,3 +146,20 @@ test('Abgleich: Kalender aus dem Kurzbefehl landet in der App, ein kaputter häl
   globalThis.fetch = async (u, o) => { const p = u.split('/contents')[1]; if (o.method === 'PUT') { put.push(p); return { ok: true, json: async () => ({}) }; } const v = p === '/' ? [{ name: 'apple', type: 'dir' }] : p === '/apple' ? Object.keys(files).map(name => ({ name })) : files[p.slice(7)]; return { ok: true, json: async () => v, text: async () => v }; };
   const M = await cloudSync(empty()); assert.deepEqual(M.cal.ev.map(e => [e.d, e.n]), [[d, 'Training'], [d, 'Mannschaftsbesprechung']]); assert.equal(M.apple.days['2026-12-27'].steps, 8123); assert.equal(M.seen, '2026-12-28-100000.txt'); assert.equal(put.length, 1);
 });
+test('Abo-Link: wird abgelegt, gelesen, bei Änderung ersetzt, Fehler gemeldet, Beenden räumt auf', async () => {
+  const { cloudSync, saveFeed } = await import('../js/cloud.js'), { empty } = await import('../js/data.js'), { iso } = await import('../js/plan.js'), d = add(iso(new Date()), 2).replaceAll('-', '');
+  const repo = {}, sha = v => 'h' + v.length + v.slice(-60), dec = s => new TextDecoder().decode(Uint8Array.from(atob(s), c => c.charCodeAt(0))); let reads = 0;
+  globalThis.localStorage = { getItem: () => JSON.stringify({ repo: 'a/b', token: 'x' }) };
+  globalThis.fetch = async (u, o) => {
+    const p = u.split('/contents/')[1], ok = v => ({ ok: true, json: async () => v, text: async () => v }); if (o.method === 'PUT') { const b = JSON.parse(o.body); if ((repo[p] != null) !== !!b.sha) return { ok: false, status: 422 }; repo[p] = dec(b.content); return ok({}); }
+    if (repo[p] != null) { if (p.endsWith('.ics')) reads++; return o.headers.Accept.includes('raw') ? ok(repo[p]) : ok({ sha: sha(repo[p]) }); }
+    const pre = p ? p + '/' : '', l = Object.keys(repo).filter(k => k.startsWith(pre)).map(k => k.slice(pre.length)); return l.length || !p ? ok([...new Set(l.map(x => x.split('/')[0]))].map(n => ({ name: n, type: l.includes(n) ? 'file' : 'dir', sha: repo[pre + n] && sha(repo[pre + n]) }))) : { ok: false, status: 404 };
+  };
+  await assert.rejects(saveFeed('webcal://x.de/a'), /fehlt noch/); repo['.github/workflows/kalender.yml'] = 'x';
+  await saveFeed('webcal://x.de/a'); await saveFeed('webcal://x.de/b'); assert.equal(repo['kalender.url'], 'webcal://x.de/b\n');
+  let S = empty(); S.set.abo = 'webcal://x.de/b'; S.set.u = 1; S.cal = { ev: [{ id: 'q', d: iso(new Date()), s: 600, m: 60, n: 'Datei', c: 'Datei' }], at: 1 };
+  repo['kalender/abo.ics'] = ics(['UID:1', 'SUMMARY:Training', `DTSTART:${d}T183000`]); S = await cloudSync(S); assert.deepEqual(S.cal.ev.map(e => e.n).sort(), ['Datei', 'Training']);
+  S = await cloudSync(S); assert.equal(reads, 1); repo['kalender/abo.ics'] = ics(['UID:1', 'SUMMARY:Spiel', `DTSTART:${d}T183000`]); S = await cloudSync(S); assert.deepEqual(S.cal.ev.map(e => e.n).sort(), ['Datei', 'Spiel']);
+  repo['kalender/fehler.txt'] = 'x'; S = await cloudSync(S); assert.equal(S.cal.err, true); assert.equal(S.cal.ev.length, 2); delete repo['kalender/fehler.txt']; S = await cloudSync(S); assert.equal(S.cal.err, undefined);
+  S.set.abo = ''; S.set.u = 2; S = await cloudSync(S); assert.deepEqual(S.cal.ev.map(e => e.n), ['Datei']); assert.equal(S.cal.abo, undefined);
+});

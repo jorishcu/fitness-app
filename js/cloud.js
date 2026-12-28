@@ -1,6 +1,6 @@
 // Abgleich zwischen Geräten über ein eigenes, privates GitHub-Repository. Dort legt auch der Kurzbefehl die Apple-Health-Werte ab.
 import { clean, prune } from './data.js';
-import { mergeCal, readCal } from './calendar.js';
+import { mergeCal, readCal, readIcs } from './calendar.js';
 import { iso } from './plan.js';
 
 const KEY = 'fit.gh', FILE = 'daten.json';
@@ -18,6 +18,13 @@ export async function connect(repo, token) {
   localStorage.setItem(KEY, JSON.stringify(c));
 }
 
+// Abo-Link für den Kalender ablegen. Ein kleiner Dienst im Daten-Repository holt ihn dann ab, der Browser selbst darf das nicht.
+export async function saveFeed(url) {
+  const c = link(), miss = e => { if (e.status === 404) return null; throw e; };
+  if (url && !await gh(c, '/contents/.github/workflows/kalender.yml').catch(miss)) throw new Error('In deinem Daten-Repository fehlt noch der Dienst, der den Kalender abholt.');
+  const old = await gh(c, '/contents/kalender.url').catch(miss);
+  await gh(c, '/contents/kalender.url', { body: { message: 'Kalender-Abo', content: b64(url + '\n'), ...(old && { sha: old.sha }) } });
+}
 // Bei jedem Eintrag gewinnt die neuere Fassung. del: Zeitpunkt des Löschens, negativ heißt wiederhergestellt.
 export function merge(a, b) {
   const del = { ...a.del }, log = new Map(), u = x => x.u || 0;
@@ -60,6 +67,13 @@ export async function cloudSync(S, again = true) {
       // Ein kaputter Kalender darf den Abgleich der übrigen Daten nicht aufhalten
       let cal = null; try { cal = readCal(txt, iso(new Date())); } catch (e) { console.warn('Kalender', e); } if (cal) { M.cal = mergeCal(M.cal, cal); M.seen = n; continue; }
       const days = readShortcut(txt); for (const d in days) M.apple.days[d] = { ...M.apple.days[d], ...days[d] }; if (Object.keys(days).length) M.apple.at = Date.now(); M.seen = n; }
+  }
+  if (!M.set.abo && M.cal.abo) { const { abo, err, ...k } = M.cal; M.cal = { ...k, ev: k.ev.filter(e => e.c !== 'Abo'), at: Date.now() }; }
+  if (M.set.abo && root.some(f => f.name === 'kalender' && f.type === 'dir')) {
+    const l = await list('/contents/kalender'), f = l.find(x => x.name === 'abo.ics'), err = l.some(x => x.name === 'fehler.txt');
+    // Auch ohne Änderung einmal pro Woche neu lesen, sonst laufen wöchentliche Trainings irgendwann aus
+    if (f && (f.sha !== M.cal.abo || Date.now() - M.cal.at > 6048e5)) { const r = readIcs(await gh(c, '/contents/kalender/abo.ics', { raw: true }), iso(new Date())); if (r) M.cal = { ...mergeCal(M.cal, { ...r, c: 'Abo', ev: r.ev.map(e => ({ ...e, c: 'Abo' })) }), abo: f.sha }; }
+    if (err !== !!M.cal.err) { const { err: _, ...k } = M.cal; M.cal = { ...k, ...(err && { err }), at: Date.now() }; }
   }
   const out = canon(prune(M));
   if (out !== text) try { await gh(c, '/contents/' + FILE, { body: { message: 'Abgleich', content: b64(out), ...(file && { sha: file.sha }) } }); } catch (e) { if (again && (e.status === 409 || e.status === 422)) return cloudSync(M, false); throw e; }

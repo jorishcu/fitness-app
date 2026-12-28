@@ -5,7 +5,7 @@ import { chart, spark, night, clock, esc, STG } from './charts.js';
 import { login, takeLogin, token, forget, sync, home, recentPulse } from './google.js';
 import { canLive, known, recall, start, search, resume, stop, zoneOf, perMinute, ZONES } from './pulse.js';
 import { readApple } from './apple.js';
-import { link, unlink, connect, cloudSync, merge } from './cloud.js';
+import { link, unlink, connect, cloudSync, merge, saveFeed } from './cloud.js';
 import { SIZES, TILES, layout } from './tiles.js';
 import { enableDrag, dragging, slide } from './drag.js';
 import { demo } from './demo.js';
@@ -13,7 +13,7 @@ import { TINTS, look, paintLook, enableGlass, place, enter } from './glass.js';
 
 const $ = q => document.querySelector(q), now = () => iso(new Date());
 let S = load(), isDemo = false, view = 'heute', metric = 'steps', range = 30, sel = null, exSel = null, busy = '', edit = null, t0, tc, syncing = false, editing = false;
-const VERSION = '28.12.2026, Nr. 9';
+const VERSION = '28.12.2026, Nr. 10';
 const hm = m => m == null ? '' : Math.round(m) < 60 ? Math.round(m) + ' min' : Math.floor(Math.round(m) / 60) + ' h ' + String(Math.round(m) % 60).padStart(2, '0'), de = (v, n = 0) => v.toLocaleString('de-DE', { maximumFractionDigits: n });
 const M = {
   steps: ['Schritte', 'var(--a)', v => de(v), 'bar'], sleep: ['Schlaf', 'var(--s)', hm, 'bar'], rhr: ['Ruhepuls', 'var(--h)', v => de(v) + ' bpm', 'line'], hrv: ['HRV', 'var(--h)', v => de(v) + ' ms', 'line'],
@@ -198,16 +198,18 @@ function training(c) {
 }
 
 /* ---------- Kalender ---------- */
+const aboForm = () => `<form id="aform"><label class="fld">Abo-Link<input name="abo" value="${esc(S.set.abo)}" inputmode="url" placeholder="webcal://…" autocapitalize="off" autocomplete="off" spellcheck="false" required pattern="\\s*([wW][eE][bB][cC][aA][lL][sS]?|[hH][tT][tT][pP][sS]?)://\\S+\\s*" title="Der Link beginnt mit webcal:// oder https://"></label><button class="fill">${S.set.abo ? 'Link speichern' : 'Abo starten'}</button></form>`;
 function calSection(c) {
   // Gleiche Titel stehen nur einmal da, mit dem nächsten Termin
   const E = events(S).filter(e => e.d >= c.t).sort((a, b) => a.d === b.d ? (a.s ?? 0) - (b.s ?? 0) : a.d < b.d ? -1 : 1), G = new Map(), gl = link(); for (const e of E) { const g = G.get(keyOf(e.n)); g ? g.c++ : G.set(keyOf(e.n), { ...e, c: 1 }); }
   const all = [...G.values()], yes = all.filter(e => e.t !== '-'), no = all.filter(e => e.t === '-'), has = S.cal.ev.length;
   const row = e => `<li><span><b>${esc(e.n)}</b><small>${WD[wd(e.d)]}, ${fmt(e.d)}${e.s == null ? '' : ', ' + oclock(e.s)}${e.c > 1 ? `<br>${e.c} Termine` : ''}</small></span>${kindSel(e.n, e.t)}</li>`;
-  return `<section class="wide"><h2>Kalender</h2><p>${has ? `Stand ${agoTxt(S.cal.at)}.${yes.length ? ' Diese Termine zählen als Sport:' : ' Kein kommender Sporttermin gefunden.'}` : 'Lade deinen Kalender hoch. Die App findet darin Trainings, Spiele, Turniere und Gym. Besprechungen und alles andere lässt sie weg.'}</p>
+  return `<section class="wide"><h2>Kalender</h2><p>${has ? `Stand ${agoTxt(S.cal.at)}.${yes.length ? ' Diese Termine zählen als Sport:' : ' Kein kommender Sporttermin gefunden.'}` : 'Verbinde deinen Kalender. Die App findet darin Trainings, Spiele, Turniere und Gym. Besprechungen und alles andere lässt sie weg.'}</p>
+  ${gl ? S.set.abo ? `<p>Abo von ${esc(S.set.abo.replace(/^\w+:\/\//, '').split('/')[0])}, wird alle 6 Stunden geholt.${S.cal.err ? ' <b>Der Link ließ sich zuletzt nicht laden. Prüf, ob er noch stimmt.</b>' : ''}</p><details><summary>Link ändern</summary>${aboForm()}</details>` : aboForm() : '<p class="mut">Einen Abo-Link kannst du hier eintragen, sobald unter „Mehr“ der Abgleich eingerichtet ist.</p>'}
   ${yes.length ? `<ul class="cal">${yes.slice(0, 40).map(row).join('')}</ul>` : ''}
   ${no.length ? `<details><summary>Kein Sport: ${no.length}</summary><p class="mut">Stimmt etwas nicht, wähl rechts die richtige Art. Die App merkt sich das für alle Termine mit diesem Namen.</p><ul class="cal">${no.slice(0, 80).map(row).join('')}</ul></details>` : ''}
   <div class="act"><label class="file"><input type="file" data-c="cal" accept=".ics,.ical,.txt,text/calendar,text/plain" multiple><span>${has ? 'Neu hochladen' : 'Kalender hochladen'}</span></label>${has ? '<button data-a="calwipe">Kalender entfernen</button>' : ''}</div>
-  <details><summary>So bekommst du die Datei</summary><ol><li><b>Team-App:</b> Kopier dort den Link zum Abonnieren. Öffne ihn in Safari und ersetz am Anfang <code>webcal</code> durch <code>https</code>. Safari lädt dann eine Datei mit der Endung .ics.</li><li><b>Google Kalender:</b> Geht am Computer unter Einstellungen, „Importieren & Exportieren“. Entpack die Datei und lade die .ics hoch.</li><li><b>iPhone-Kalender:</b> Der hat keinen eigenen Export. Nimm dafür den Kurzbefehl.</li></ol></details>
+  <details><summary>So bekommst du den Link</summary><ol><li><b>Team-App:</b> Such dort „Kalender abonnieren“, kopier den Link und füg ihn oben ein.</li><li><b>Google Kalender:</b> Am Computer in den Einstellungen deines Kalenders steht die „Privatadresse im iCal-Format“. Füg sie oben ein.</li><li><b>iPhone-Kalender:</b> Der hat keinen eigenen Export. Nimm dafür den Kurzbefehl.</li><li><b>Datei:</b> Hast du eine Datei mit der Endung .ics, lade sie direkt hoch.</li></ol></details>
   <details><summary>iPhone-Kalender automatisch mit einem Kurzbefehl</summary>${gl ? `<ol><li>Öffne „Kurzbefehle“ und tippe auf +.</li><li>Füge „Kalenderereignisse suchen“ hinzu. Filter: Startdatum ist in den nächsten 60 Tagen. Willst du nur bestimmte Kalender, füg den Filter „Kalender“ dazu.</li><li>Füge „Text“ hinzu, mit sechs Zeilen:<br>1. das Wort <code>Kalender</code><br>2. die Variable „Kalenderereignisse“, darin „Startdatum“, Datumsformat ISO 8601 mit Uhrzeit<br>3. das Wort <code>Ende</code><br>4. noch mal die Variable, darin „Enddatum“, gleiches Format<br>5. das Wort <code>Titel</code><br>6. noch mal die Variable, darin „Titel“</li><li>Füge „Base64-codieren“ hinzu. Zeilenumbrüche: keine.</li><li>Füge „Inhalte von URL abrufen“ hinzu und setz diese Adresse ein. Ersetz DATUM durch „Aktuelles Datum“ im eigenen Format <code>yyyy-MM-dd-HHmmss</code>.<br><code>https://api.github.com/repos/${esc(gl.repo)}/contents/apple/DATUM.txt</code></li><li>Methode: PUT. Neuer Header: <code>Authorization</code>, als Wert dein kopierter Schlüssel.</li><li>Haupttext: JSON, zwei Textfelder. <code>message</code> bekommt das Wort Kalender, <code>content</code> das Ergebnis von „Base64-codieren“.</li><li>Starte ihn und öffne diese App. Unter „Automation“ kannst du ihn täglich laufen lassen.</li></ol><div class="act"><button class="fill" data-a="key">Schlüssel kopieren</button><button data-a="url">Adresse kopieren</button></div>` : '<p>Richte zuerst unter „Mehr“ den Abgleich ein. Der Kurzbefehl legt deinen Kalender dort ab.</p>'}</details>
   <p class="mut">Gespeichert werden nur Titel und Zeiten, ${gl ? 'auf deinen Geräten und in deinem privaten Repository' : 'und nur auf diesem Gerät'}.</p></section>`;
 }
@@ -316,7 +318,7 @@ const A = {
   log: v => { const x = v && find(v); sheet(x ? { t: x.t, foc: x.foc, min: x.min, d: x.d, note: x.cal ? x.name : '', sets: [] } : { t: 'k', min: MIN.k, d: now(), sets: [] }); },
   item: itemSheet, week: weekSheet, gymplan: gymSheet,
   move: (v, b) => { const old = S.set.alt, d = b.dataset.d, m = mon(now()), name = lab(find(v)); $('#sheet').close(); setS(s => { s.alt = { ...Object.fromEntries(Object.entries(s.alt).filter(x => x[0].slice(0, 10) >= m)), [v]: d }; }); say(d ? `${name} ist jetzt am ${WL[wd(d)]}.` : `${name} fällt diesmal aus.`, () => setS(s => { s.alt = old; })); },
-  unmove: () => { const old = S.set.alt; setS(s => { s.alt = {}; }); say('Die Woche ist wieder wie geplant.', () => setS(s => { s.alt = old; })); }, calwipe: () => { const old = S.cal; put(s => { s.cal = { ev: [], at: Date.now() }; }); say('Kalender entfernt.', () => put(s => { s.cal = { ...old, at: Date.now() }; })); },
+  unmove: () => { const old = S.set.alt; setS(s => { s.alt = {}; }); say('Die Woche ist wieder wie geplant.', () => setS(s => { s.alt = old; })); }, calwipe: () => { const old = S.cal, abo = S.set.abo, feed = u => { if (abo && !isDemo) saveFeed(u).catch(e => say(e.message)); }; put(s => { s.cal = { ev: [], at: Date.now() }; s.set.abo = ''; s.set.u = Date.now(); }); feed(''); say('Kalender entfernt.', () => { put(s => { s.cal = { ...old, at: Date.now() }; s.set.abo = abo; s.set.u = Date.now(); }); feed(abo); }); },
   edit: v => { const x = sessions(S).find(y => y.id === v); if (x) sheet(x, x); },
   close: () => $('#sheet').close(), addset: () => { $('#sets').insertAdjacentHTML('beforeend', setRow()); $('#sets').lastElementChild.firstElementChild.focus(); }, rmset: (_, b) => b.parentElement.remove(),
   del: () => { const x = edit; $('#sheet').close(); const ids = [x.id, x.wid].filter(Boolean); put(s => { s.log = s.log.filter(y => y.id !== x.id); for (const i of ids) s.del[i] = Date.now(); }); say('Gelöscht.', () => put(s => { for (const i of ids) s.del[i] = -Date.now(); if (!x.from) s.log.push({ ...x, u: Date.now() }); })); },
@@ -347,6 +349,10 @@ document.addEventListener('submit', e => {
   e.preventDefault(); const f = e.target, d = new FormData(f), g = k => d.get(k);
   if (f.id === 'gform') { if (!real()) return; setS(s => s.client = g('client').trim()); loadGoogle(); }
   if (f.id === 'cform') { if (!real()) return; const b = f.querySelector('button'); b.disabled = true; connect(g('repo').trim(), g('token').trim()).then(() => { document.activeElement.blur(); draw(); cloud(true); }, x => { b.disabled = false; say(x.status || x.message.startsWith('Dieses') ? x.message : 'Keine Verbindung zu GitHub.'); }); }
+  if (f.id === 'aform') {
+    if (!real()) return; const b = f.querySelector('button'), url = g('abo').trim(); b.disabled = true;
+    saveFeed(url).then(() => { document.activeElement.blur(); setS(s => { s.abo = url; }); say('Gespeichert. Dein Kalender kommt in etwa einer Minute.'); for (const t of [30, 60, 100, 180]) setTimeout(cloud, t * 1000); }, x => { b.disabled = false; say(x.status || /fehlt noch/.test(x.message) ? x.message : 'Keine Verbindung zu GitHub.'); });
+  }
   if (f.id === 'sform') { setS(s => Object.assign(s, { sleep: g('sleep') * 60, steps: +g('steps'), hf: +g('hf') })); say('Ziele gespeichert.'); }
   if (f.id === 'pform') {
     const old = S.set, gym = readGym(g('gym'), old.gym), ids = gym.map(x => x.id); $('#sheet').close();

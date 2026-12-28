@@ -85,5 +85,5 @@ export function readShort(text, today) {
 }
 export const readCal = (text, today, file) => readIcs(text, today, file) || readShort(text, today);
 // Ein neuer Stand ersetzt denselben Kalender, andere bleiben.
-export const mergeCal = (cal, neu) => ({ ev: [...cal.ev.filter(e => e.c !== neu.c), ...neu.ev].slice(-4000), at: Date.now() });
-export const cleanCal = c => ({ ev: (Array.isArray(c?.ev) ? c.ev : []).filter(e => e?.id && typeof e.n === 'string' && /^\d{4}-\d\d-\d\d$/.test(e.d)).map(e => ({ id: String(e.id), d: e.d, s: Number.isFinite(e.s) ? e.s : null, m: +e.m || 0, n: e.n, c: String(e.c || '') })), at: +c?.at || null });
+export const mergeCal = (cal, neu) => ({ ...cal, ev: [...cal.ev.filter(e => e.c !== neu.c), ...neu.ev].slice(-4000), at: Date.now() });
+export const cleanCal = c => ({ ev: (Array.isArray(c?.ev) ? c.ev : []).filter(e => e?.id && typeof e.n === 'string' && /^\d{4}-\d\d-\d\d$/.test(e.d)).map(e => ({ id: String(e.id), d: e.d, s: Number.isFinite(e.s) ? e.s : null, m: +e.m || 0, n: e.n, c: String(e.c || '') })), at: +c?.at || null, ...(c?.abo && { abo: String(c.abo) }), ...(c?.err && { err: true }) });
