@@ -79,3 +79,16 @@ test('Neue Puls-Kachel erscheint auch bei eigener Anordnung, bleibt aber weg, we
   assert.deepEqual([layout([{ k: 'steps', on: true }])[0].k, layout([{ k: 'steps', on: true }])[0].on], ['puls', true]);
   assert.equal(layout([{ k: 'steps', on: true }, { k: 'puls', on: false }]).find(x => x.k === 'puls').on, false);
 });
+test('Live-Puls: merkt sich das Armband, verbindet nach Abbruch neu, zählt nicht doppelt, Beenden vergisst es', async () => {
+  const { start, resume, stop } = await import('../js/pulse.js'), mem = {}, log = [], wait = ms => new Promise(r => setTimeout(r, ms));
+  globalThis.localStorage = { getItem: k => mem[k] ?? null, setItem: (k, v) => mem[k] = v, removeItem: k => delete mem[k] };
+  const c = Object.assign(new EventTarget(), { startNotifications: async () => {} }), d = Object.assign(new EventTarget(), { id: 'fit1' });
+  d.gatt = { connected: false, n: 0, connect: async () => { d.gatt.connected = true; d.gatt.n++; return { getPrimaryService: async () => ({ getCharacteristic: async () => c }) }; }, disconnect: () => { d.gatt.connected = false; d.dispatchEvent(new Event('gattserverdisconnected')); } };
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { bluetooth: { requestDevice: async () => d, getDevices: async () => [d] } } });
+  const on = { beat: b => log.push(b), state: s => log.push(s) }, puls = b => { c.value = new DataView(Uint8Array.of(0, b).buffer); c.dispatchEvent(new Event('characteristicvaluechanged')); };
+  await resume(on); assert.deepEqual(log, []);
+  await start(on); puls(70); assert.deepEqual(log.splice(0), ['sucht', 'live', 70]); assert.equal(mem['fit.live'], 'fit1');
+  d.gatt.disconnect(); await wait(1100); puls(71); assert.deepEqual(log.splice(0), ['sucht', 'live', 71]);
+  stop(); await resume(on); puls(72); assert.deepEqual(log.splice(0), ['sucht', 'live', 72]); assert.equal(d.gatt.n, 3);
+  stop(true); await wait(1100); await resume(on); puls(73); assert.deepEqual(log, []); assert.equal(mem['fit.live'], undefined);
+});
