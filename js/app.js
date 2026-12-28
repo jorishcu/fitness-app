@@ -5,13 +5,14 @@ import { login, takeLogin, token, forget, sync, home, recentPulse } from './goog
 import { canLive, known, recall, start, search, resume, stop, zoneOf, perMinute, ZONES } from './pulse.js';
 import { readApple } from './apple.js';
 import { link, unlink, connect, cloudSync, merge } from './cloud.js';
-import { COLORS, SIZES, TILES, layout } from './tiles.js';
+import { SIZES, TILES, layout } from './tiles.js';
 import { enableDrag, dragging, slide } from './drag.js';
 import { demo } from './demo.js';
+import { TINTS, look, paintLook, enableGlass, place, enter } from './glass.js';
 
 const $ = q => document.querySelector(q), now = () => iso(new Date());
 let S = load(), isDemo = false, view = 'heute', metric = 'steps', range = 30, sel = null, exSel = null, busy = '', edit = null, t0, tc, syncing = false, editing = false;
-const VERSION = '28.12.2026, Nr. 7';
+const VERSION = '28.12.2026, Nr. 8';
 const FOC = ['Unterkörper', 'Oberkörper', 'Ganzkörper'], PH = ['Winterpause', 'Vorbereitung', 'Saison'];
 const EX = {
   Unterkörper: [['Kniebeuge', 4, 6], ['Rumänisches Kreuzheben', 3, 8], ['Bulgarische Kniebeuge', 3, 8], ['Nordic Curls', 3, 5], ['Wadenheben', 3, 12]],
@@ -76,7 +77,7 @@ function paintPulse() {
   const z = p ? zoneOf(p[1], S.set.hf) : -1; put1('zone', e => e.textContent = p ? ZONES[z][1] : ''); put1('bar', e => [...e.children].forEach((q, i) => q.classList.toggle('on', i === z)));
   const l = P.live.map(x => x[1]); put1('sum', e => { e.innerHTML = l.length > 5 ? [['Dauer', clock((P.live.at(-1)[0] - P.live[0][0]) / 1000)], ['Schnitt', Math.round(mean(l))], ['Höchster', Math.max(...l)]].map(x => `<div><dt>${x[0]}</dt><dd>${x[1]}</dd></div>`).join('') : ''; });
 }
-const onPulse = { beat: b => { P.live.push([Date.now(), b]); if (P.live.length > 2e4) P.live.shift(); P.state = 'live'; paintPulse(); }, state: s => { const was = isLive(); P.state = s; paintPulse(); if (was !== isLive() && $('#sheet').classList.contains('pulse')) pulseSheet(); } };
+const onPulse = { beat: b => { P.live.push([Date.now(), b]); if (P.live.length > 2e4) P.live.shift(); P.state = 'live'; paintPulse(); }, state: s => { const was = isLive(); P.state = s; paintPulse(); if (was !== isLive() && $('#sheet').open && $('#sheet').classList.contains('pulse')) pulseSheet(); } };
 async function pollPulse() {
   if (isDemo || document.hidden || isLive() || !token()) return;
   try { const m = perMinute(await recentPulse()); if (m.length) { P.pts = m; localStorage.setItem('fit.pulse', JSON.stringify(m)); paintPulse(); } } catch (e) { console.warn('Puls', e); }
@@ -88,7 +89,7 @@ function liveHelp() {
   const last = '<p class="mut">Hier siehst du den letzten Wert von Google Health. Er ist meist ein paar Minuten alt.</p>';
   if (!IOS) return `<section><h2>Sekundengenau live</h2><p>Dieser Browser kann kein Bluetooth. Öffne die App in Chrome oder Edge.</p></section>${last}`;
   if (navigator.standalone) return `<section><h2>Sekundengenau live</h2><p>Das geht nur in Safari, nicht über das Symbol auf dem Homescreen.</p><div class="act"><a class="fill" href="x-safari-${home()}#puls">In Safari öffnen</a><button data-a="plurl">Adresse kopieren</button></div></section>${last}`;
-  return `<section><h2>Einmal einrichten</h2><ol><li>${SHARE}</li><li>Lade die kostenlose App <a href="https://apps.apple.com/app/id6761301368" target="_blank" rel="noopener">beacio</a>. Sie bringt Safari Bluetooth bei.</li><li>Tippe hier in Safari neben der Adresse auf das Seitenmenü, dann auf „Erweiterungen verwalten“, und schalte beacio ein.</li><li>Tippe im selben Menü auf beacio und erlaube es immer für diese Website.</li><li>Lade die Seite neu. Dann steht hier „Live verbinden“.</li></ol><div class="act"><button class="fill" data-a="plreload">Seite neu laden</button></div></section>${last}`;
+  return `<section><h2>Einmal einrichten</h2><ol><li>${SHARE}</li><li>Lade die kostenlose App <a href="https://apps.apple.com/app/id6761301368" target="_blank" rel="noopener">beacio</a>. Sie bringt Safari Bluetooth bei.</li><li>Tippe neben der Adresse auf das Seitenmenü (iPad: Puzzle-Symbol), dann auf „Erweiterungen verwalten“, und schalte beacio ein. Ist der Schalter grau, schalte erst in den Einstellungen unter Bildschirmzeit die Beschränkungen aus.</li><li>Tippe im selben Menü direkt auf beacio und erlaube es immer für diese Website. Der Schalter allein reicht nicht.</li><li>Lade die Seite neu. Dann steht hier „Live verbinden“.</li></ol><div class="act"><button class="fill" data-a="plreload">Seite neu laden</button></div></section>${last}`;
 }
 // Im Puls-Fenster melden, denn die normale Meldung läge dahinter
 const tell = t => { const e = $('#sheet').open && $('#sheet .tell'); e ? e.textContent = t : say(t); };
@@ -96,7 +97,7 @@ const liveError = e => /not enabled/i.test(e.message) ? tell('Tippe neben der Ad
 function pulseSheet() {
   $('#sheet').className = 'pulse';
   $('#sheet').innerHTML = `<div class="sheet"><header><h2>Puls</h2><button data-a="close">Schließen</button></header>
-  <div class="now c-${layout(S.set.tiles).find(q => q.k === 'puls').c}"><p><span data-p="src"></span></p><strong>${HEART}<span data-p="bpm"></span></strong><p data-p="zone"></p>${line([], 'data-p="line"')}<div class="zb" data-p="bar" aria-hidden="true">${ZONES.map(() => '<i></i>').join('')}</div></div><dl class="sum" data-p="sum"></dl><p class="tell" role="status"></p>
+  <div class="now"><p><span data-p="src"></span></p><strong>${HEART}<span data-p="bpm"></span></strong><p data-p="zone"></p>${line([], 'data-p="line"')}<div class="zb" data-p="bar" aria-hidden="true">${ZONES.map(() => '<i></i>').join('')}</div></div><dl class="sum" data-p="sum"></dl><p class="tell" role="status"></p>
   ${isLive() ? '<div class="act"><button data-a="plstop">Live beenden</button></div>' : canLive() ? known() ? '<div class="act"><button class="fill" data-a="plstart">Live verbinden</button><button data-a="plsearch">Neu suchen</button></div><p class="mut">Verbindet direkt mit deinem Fitbit, ohne Suche.</p>'
     : `<div class="act"><button class="fill" data-a="plstart">Live verbinden</button></div><section><h2>Fitbit nicht in der Liste?</h2><ol><li>${SHARE}</li><li>Lass die Seite „Herzfrequenz teilen“ offen, wechsle hierher und such noch einmal.</li><li>Trenne es von anderen Geräten und Apps. Es teilt den Puls immer nur mit einem.</li></ol><p>Danach merkt sich die App dein Fitbit.</p></section>` : liveHelp()}</div>`;
   paintPulse(); if (!$('#sheet').open) $('#sheet').showModal();
@@ -137,20 +138,21 @@ function face(k, s, c) {
   return [`<h2>${esc(ex)}</h2>${s === 'flach' ? '' : line(v.slice(-12))}<strong>${de(v.at(-1))}<small>kg</small></strong>${s === 'gross' ? '<p>Geschätztes Gewicht, das du genau einmal schaffst.</p>' : ''}`, 'go', 'training'];
 }
 const themeSeg = () => `<fieldset class="seg"><legend>Aussehen</legend>${[['auto', 'Automatisch'], ['light', 'Hell'], ['dark', 'Dunkel']].map(([v, l]) => `<label><input type="radio" name="theme" value="${v}" ${(S.set.theme || 'auto') === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</fieldset>`;
+const looks = () => { const { c, a } = look(S.set); return `${themeSeg()}<fieldset class="seg dots"><legend>Tönung: <output>${TINTS[c]}</output></legend>${Object.entries(TINTS).map(([k, n]) => `<label><input type="radio" name="tint" value="${k}" ${k === c ? 'checked' : ''}><span data-tint="${k}"><b class="vh">${n}</b></span></label>`).join('')}</fieldset><label class="range"><b>Glas</b><input type="range" name="glass" min="0" max="100" value="${a}"><span aria-hidden="true"><i>Klar</i><i>Getönt</i></span></label>`; };
 function heute(c) {
   const T = layout(S.set.tiles), on = T.filter(x => x.on), off = T.filter(x => !x.on), has = Object.keys(c.D).length;
   const state = busy || (S.google.at ? 'Fitbit ' + agoTxt(S.google.at) : S.apple.at ? 'Apple Health ' + agoTxt(S.apple.at) : '');
   return `<header class="top"><div><h1>Heute</h1><p>${dt(c.t).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}${state ? `<span class="state">${state}</span>` : ''}</p></div><div class="act">${S.set.client && !isDemo && !editing && !busy ? '<button class="ico" data-a="sync" aria-label="Fitbit aktualisieren"><svg viewBox="0 0 24 24"><path d="M19.5 12a7.500 7.500 0 1 1-2.200-5.300L19.500 9M19.500 4v5h-5"/></svg></button>' : ''}${editing ? '' : '<button data-a="edittiles">Anpassen</button>'}</div></header>
-  ${editing ? '<p class="hint">Halte eine Kachel gedrückt und zieh sie an ihren Platz. Tippe sie an, um Größe und Farbe zu ändern.</p>' : ''}
-  ${!has && !editing ? `<article class="hero c-schwarz"><h2>Fitbit verbinden</h2><p>Dann füllen sich die Kacheln mit Schlaf, Schritten und Puls.</p><div class="act"><button class="fill" data-a="go" data-v="mehr">Verbinden</button><button data-a="demo">Beispieldaten ansehen</button></div></article>` : ''}
-  <div class="tiles ${editing ? 'edit' : ''}">${on.map((x, i) => { const [h, a, v] = face(x.k, x.s, c), n = TILES[x.k][0]; return `<article class="tile s-${x.s} c-${x.c} t-${x.k}" style="order:${i}" data-k="${x.k}" data-s="${x.s}">${a && !editing ? `<button class="hit" data-a="${a}" ${v ? `data-v="${v}"` : ''} aria-label="${n} öffnen"></button>` : ''}<div class="in" ${editing ? 'inert' : ''}>${h}</div>${editing ? `<button class="hit" data-a="tile" data-v="${x.k}" aria-label="${n} anpassen, mit den Pfeiltasten verschieben"></button><button class="rm" data-a="hide" data-v="${x.k}" aria-label="${n} ausblenden"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>` : ''}</article>`; }).join('')}</div>
-  ${editing ? `<section><h2>Ausgeblendet</h2>${off.length ? `<div class="chips wrap">${off.map(x => `<button data-a="show" data-v="${x.k}">+ ${TILES[x.k][0]}</button>`).join('')}</div>` : '<p>Alle Kacheln sind sichtbar.</p>'}</section><section>${themeSeg()}<div class="act"><button data-a="resettiles">Startanordnung wiederherstellen</button></div></section><div class="done"><button class="fill" data-a="edittiles">Fertig</button></div>` : ''}`;
+  ${editing ? '<p class="hint">Halte eine Kachel gedrückt und zieh sie an ihren Platz. Tippe sie an, um die Größe zu ändern.</p>' : ''}
+  ${!has && !editing ? `<article class="hero"><h2>Fitbit verbinden</h2><p>Dann füllen sich die Kacheln mit Schlaf, Schritten und Puls.</p><div class="act"><button class="fill" data-a="go" data-v="mehr">Verbinden</button><button data-a="demo">Beispieldaten ansehen</button></div></article>` : ''}
+  <div class="tiles ${editing ? 'edit' : ''}">${on.map((x, i) => { const [h, a, v] = face(x.k, x.s, c), n = TILES[x.k][0]; return `<article class="tile s-${x.s} t-${x.k}" style="order:${i}" data-k="${x.k}" data-s="${x.s}">${a && !editing ? `<button class="hit" data-a="${a}" ${v ? `data-v="${v}"` : ''} aria-label="${n} öffnen"></button>` : ''}<div class="in" ${editing ? 'inert' : ''}>${h}</div>${editing ? `<button class="hit" data-a="tile" data-v="${x.k}" aria-label="${n} anpassen, mit den Pfeiltasten verschieben"></button><button class="rm" data-a="hide" data-v="${x.k}" aria-label="${n} ausblenden"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>` : ''}</article>`; }).join('')}</div>
+  ${editing ? `<section><h2>Ausgeblendet</h2>${off.length ? `<div class="chips wrap">${off.map(x => `<button data-a="show" data-v="${x.k}">+ ${TILES[x.k][0]}</button>`).join('')}</div>` : '<p>Alle Kacheln sind sichtbar.</p>'}</section><section>${looks()}<div class="act"><button data-a="resettiles">Startanordnung wiederherstellen</button></div></section><div class="done"><button class="fill" data-a="edittiles">Fertig</button></div>` : ''}`;
 }
 const setTile = f => setS(s => { const T = layout(s.tiles); f(T); s.tiles = T; });
 function tileSheet(k) {
   const x = layout(S.set.tiles).find(y => y.k === k), d = TILES[k], opt = (name, q, v, h) => `<label><input type="radio" name="${name}" value="${q}" data-k="${k}" ${q === v ? 'checked' : ''}>${h}</label>`;
   $('#sheet').className = 'cfg';
-  $('#sheet').innerHTML = `<div class="sheet"><header><h2>${d[0]}</h2><button data-a="close">Fertig</button></header>${d[1].length > 1 ? `<fieldset class="seg szs"><legend>Größe</legend>${d[1].map(q => opt('tsize', q, x.s, `<span><i class="g-${q}"></i>${SIZES[q]}</span>`)).join('')}</fieldset>` : ''}<fieldset class="seg sws"><legend>Farbe</legend>${Object.keys(COLORS).map(q => opt('tcol', q, x.c, `<span class="sw c-${q}"><b class="vh">${COLORS[q]}</b></span>`)).join('')}</fieldset></div>`;
+  $('#sheet').innerHTML = `<div class="sheet"><header><h2>${d[0]}</h2><button data-a="close">Fertig</button></header>${d[1].length > 1 ? `<fieldset class="seg szs"><legend>Größe</legend>${d[1].map(q => opt('tsize', q, x.s, `<span><i class="g-${q}"></i>${SIZES[q]}</span>`)).join('')}</fieldset>` : '<p>Diese Kachel gibt es nur in einer Größe.</p>'}</div>`;
   if (!$('#sheet').open) $('#sheet').showModal(); reveal(k);
 }
 // Holt die Kachel über das Menü, damit man die Änderung sofort sieht.
@@ -186,7 +188,7 @@ function schlaf(c) {
   if (!last) return `<header class="top"><h1>Schlaf</h1></header><section><p>Noch keine Nächte. Trag dein Fitbit im Schlaf und verbinde es hier, dann siehst du Dauer, Phasen und Schlafzeiten.</p><div class="act"><button class="fill" data-a="go" data-v="mehr">Daten verbinden</button><button data-a="demo">Mit Beispieldaten ansehen</button></div></section>`;
   const s = c.D[last].sleep, tot = s.asleep + s.awake, nights = ds.map(d => c.D[d]?.sleep), have = nights.filter(Boolean), dif = s.asleep - S.set.sleep, a = Math.min(...have.map(n => n.bed)) - 15, b = Math.max(...have.map(n => n.up)) + 15;
   const avgBed = mean(have.map(n => n.bed)), avgUp = mean(have.map(n => n.up)), sway = mean(have.map(n => Math.abs(n.bed - avgBed)));
-  return `<header class="top"><h1>Schlaf</h1></header><article class="hero c-${layout(S.set.tiles).find(q => q.k === 'sleep').c}"><p>${last === c.t ? 'Letzte Nacht' : 'Nacht auf ' + WL[wd(last)] + ', ' + fmt(last)}</p><strong>${hm(s.asleep)}</strong><ul><li>${Math.abs(dif) < 10 ? 'Genau dein Ziel.' : hm(Math.abs(dif)) + (dif < 0 ? ' unter' : ' über') + ' deinem Ziel von ' + hm(S.set.sleep) + '.'}</li><li>Von ${clock(s.bed)} bis ${clock(s.up)} Uhr, davon ${Math.round(s.asleep / tot * 100)} % geschlafen.</li></ul></article>
+  return `<header class="top"><h1>Schlaf</h1></header><article class="hero"><p>${last === c.t ? 'Letzte Nacht' : 'Nacht auf ' + WL[wd(last)] + ', ' + fmt(last)}</p><strong>${hm(s.asleep)}</strong><ul><li>${Math.abs(dif) < 10 ? 'Genau dein Ziel.' : hm(Math.abs(dif)) + (dif < 0 ? ' unter' : ' über') + ' deinem Ziel von ' + hm(S.set.sleep) + '.'}</li><li>Von ${clock(s.bed)} bis ${clock(s.up)} Uhr, davon ${Math.round(s.asleep / tot * 100)} % geschlafen.</li></ul></article>
   <div class="two"><section><h2>Phasen der Nacht</h2>${night(s)}<ul class="stg">${STG.slice().reverse().map(([k, n]) => `<li><i style="background:var(--${k})"></i>${n}<b>${hm(s[k])}</b><span>${Math.round(s[k] / tot * 100)} %</span></li>`).join('')}</ul></section>
   <section>${chart({ title: 'Letzte 14 Nächte', x, mins: true, goal: S.set.sleep, fmt: v => de(v / 60, 1) + ' h', series: STG.slice(1).reverse().map(([k, name]) => ({ name, c: `var(--${k})`, v: nights.map(n => n ? n[k] : null) })), tips: ds.map((d, i) => `${WD[wd(d)]}, ${fmt(d)}: ${nights[i] ? hm(nights[i].asleep) + ` (${nights[i].deep} min tief, ${nights[i].rem} min REM)` : 'keine Daten'}`), note: `Im Schnitt ${hm(mean(have.map(n => n.asleep)))} pro Nacht. Die gestrichelte Linie ist dein Ziel.` })}</section>
   <section><h2>Schlafzeiten</h2><div class="bed">${ds.map((d, i) => `<div><b>${x[i]}</b><p>${nights[i] ? `<i style="left:${(nights[i].bed - a) / (b - a) * 100}%;width:${(nights[i].up - nights[i].bed) / (b - a) * 100}%"></i>` : ''}</p><span>${nights[i] ? clock(nights[i].bed) + ' bis ' + clock(nights[i].up) : ''}</span></div>`).join('')}</div><p class="mut">Du schläfst meist gegen ${clock(avgBed)} ein und stehst gegen ${clock(avgUp)} auf. Deine Einschlafzeit schwankt im Schnitt um ${Math.round(sway)} min.</p></section>
@@ -202,7 +204,7 @@ function verlauf(c) {
   const full = f(1).includes('bpm') ? q => de(q) : metric === 'sleep' ? q => de(q / 60, 1) + ' h' : q => de(q, 1);
   return `<header class="top"><h1>Verlauf</h1></header><nav class="chips" aria-label="Messwert">${Object.keys(M).map(k => `<button data-a="metric" data-v="${k}" aria-pressed="${k === metric}">${M[k][0]}</button>`).join('')}</nav>
   <fieldset class="seg"><legend class="vh">Zeitraum</legend>${[[7, 'Woche'], [30, 'Monat'], [90, '3 Monate'], [364, 'Jahr']].map(([r, l]) => `<label><input type="radio" name="range" value="${r}" ${r === range ? 'checked' : ''}><span>${l}</span></label>`).join('')}</fieldset>
-  <section class="wide c-${layout(S.set.tiles).find(q => q.k === metric).c}">${chart({ title: n, type, x, tips, h: 230, goal: g, mins: metric === 'sleep', series: [{ c: 'var(--hi)', v }], fmt: full, note: INFO[metric] + (g ? ' Die gestrichelte Linie ist dein Ziel.' : '') })}</section>
+  <section class="wide">${chart({ title: n, type, x, tips, h: 230, goal: g, mins: metric === 'sleep', series: [{ c: 'var(--hi)', v }], fmt: full, note: INFO[metric] + (g ? ' Die gestrichelte Linie ist dein Ziel.' : '') })}</section>
   ${have.length ? `<section class="wide"><dl class="sum"><div><dt>Schnitt pro Tag</dt><dd>${f(m)}</dd></div><div><dt>Niedrigster Wert</dt><dd>${f(Math.min(...have))}</dd></div><div><dt>Höchster Wert</dt><dd>${f(Math.max(...have))}</dd></div><div><dt>Zum Zeitraum davor</dt><dd>${prev == null ? 'noch offen' : (m >= prev ? '+' : '−') + f(Math.abs(m - prev))}</dd></div>${g ? `<div><dt>Ziel erreicht</dt><dd>${have.filter(q => q >= g).length} von ${have.length} Tagen</dd></div>` : ''}</dl></section>` : ''}`;
 }
 
@@ -210,13 +212,13 @@ function verlauf(c) {
 function mehr() {
   const s = S.set, gl = link(), num = (id, l, v, a, b) => `<label class="fld">${l}<input type="number" inputmode="numeric" name="${id}" value="${esc(v)}" min="${a}" max="${b}" required></label>`, date = (id, l, v) => `<label class="fld">${l}<input type="date" name="${id}" value="${esc(v)}" required></label>`, C = 'https://console.cloud.google.com/', a = (h, l) => `<a href="${C}${h}" target="_blank" rel="noopener">${l}</a>`;
   return `<header class="top"><h1>Mehr</h1></header><div class="two">
+  <section>${looks()}<p class="mut">Größe und Reihenfolge der Kacheln änderst du unter „Heute“ mit „Anpassen“.</p></section>
   <section><h2>Fitbit über Google Health</h2><p>${S.google.at && !isDemo ? `Zuletzt aktualisiert ${agoTxt(S.google.at)}. ` : ''}Google lässt dich pro Anmeldung etwa eine Stunde lang neue Werte laden. Deine geladenen Daten bleiben danach gespeichert.</p>
     <form id="gform"><label class="fld">Client-ID von Google<input name="client" value="${esc(s.client)}" placeholder="123-abc.apps.googleusercontent.com" autocapitalize="off" autocomplete="off" spellcheck="false" required pattern="\\s*[\\w\\-]+\\.apps\\.googleusercontent\\.com\\s*"></label><button class="fill">${S.google.at && !isDemo ? 'Neu anmelden und laden' : 'Mit Google anmelden'}</button></form>
     <details ${s.client ? '' : 'open'}><summary>Client-ID anlegen (nur einmal nötig)</summary><ol><li>Öffne die ${a('projectcreate', 'Google Cloud Console')} mit dem Google-Konto deines Fitbits und leg ein Projekt an.</li><li>Schalte die ${a('apis/library/health.googleapis.com', 'Google Health API')} ein.</li><li>Richte unter ${a('auth/overview', 'Google Auth Platform')} die App ein, Zielgruppe „Extern“, und trag dich unter ${a('auth/audience', 'Zielgruppe')} als Testnutzer ein.</li><li>Füge unter ${a('auth/scopes', 'Datenzugriff')} die drei Google-Health-Rechte zum Lesen hinzu: activity_and_fitness, sleep und health_metrics_and_measurements.</li><li>Erstelle unter ${a('auth/clients', 'Clients')} einen Client vom Typ „Webanwendung“.<br>JavaScript-Quelle: <code>${esc(location.origin)}</code><br>Weiterleitungs-URI: <code>${esc(home())}</code></li><li>Kopier die Client-ID hier hinein. Das Client-Secret brauchst du nicht.</li></ol><p class="mut">Beim ersten Anmelden warnt Google, dass die App nicht geprüft ist. Das ist normal, weil es deine eigene App ist.</p></details></section>
   <section><h2>Handy und iPad abgleichen</h2>${gl ? `<p>Verbunden mit ${esc(gl.repo)}. Die App gleicht beim Öffnen und nach jeder Änderung ab.</p><div class="act"><button class="fill" data-a="cloud">Jetzt abgleichen</button><button data-a="unlink">Auf diesem Gerät beenden</button></div>` : `<p>Deine Daten liegen dann in einem privaten Repository, das nur du sehen kannst. Kostenlos und ohne neues Konto.</p><ol><li>Leg ein <a href="https://github.com/new?name=fitness-daten&visibility=private&description=Private+Daten+der+Fitness-App" target="_blank" rel="noopener">neues Repository</a> an, Name „fitness-daten“, Sichtbarkeit „Private“.</li><li>Erstelle einen <a href="https://github.com/settings/personal-access-tokens/new?name=Fitness-App&description=Abgleich+der+Fitness-App&contents=write&expires_in=365" target="_blank" rel="noopener">Schlüssel</a>. Wähle bei „Repository access“ nur dieses eine Repository. Bei „Contents“ muss „Read and write“ stehen.</li><li>Kopier den Schlüssel (er beginnt mit github_pat_) und füg ihn unten ein. GitHub zeigt ihn nur einmal, also sicher ihn gleich in „Passwörter“.</li><li>Auf dem iPad machst du nur noch diesen letzten Schritt: denselben Schlüssel einfügen.</li></ol><form id="cform"><label class="fld">Repository<input name="repo" value="${esc(location.hostname.endsWith('.github.io') ? location.hostname.split('.')[0] + '/fitness-daten' : '')}" pattern="[\\w.\\-]+/[\\w.\\-]+" autocapitalize="off" spellcheck="false" required></label><label class="fld">Schlüssel<input name="token" type="password" autocomplete="off" placeholder="github_pat_…" required></label><button class="fill">Abgleich starten</button></form>`}</section>
   <section><h2>Apple Health</h2><p>Apple lässt Web-Apps nicht direkt an die Health-Daten. Du kannst aber deinen Export einlesen. Darin sind auch deine Fitbit-Werte außer HRV, wenn du in der Google-Health-App die Verbindung zu Apple Health einschaltest.</p><ol><li>Öffne auf dem iPhone die App Health und tippe oben rechts auf dein Profilbild.</li><li>Tippe ganz unten auf „Alle Gesundheitsdaten exportieren“ und sichere die Datei in „Dateien“.</li><li>Wähle hier die Datei Export.zip.</li></ol><label class="file"><input type="file" data-c="apple" accept=".zip,.xml"><span>Export auswählen</span></label><p class="mut">${busy || (S.apple.at ? `Eingelesen ${agoTxt(S.apple.at)}, Tage mit Werten: ${Object.keys(S.apple.days).length}. ` : '') + 'Die Datei verlässt dein Gerät nicht.'}</p>
     <details><summary>Automatisch mit einem Kurzbefehl</summary>${gl ? `<ol><li>Öffne auf dem iPhone „Kurzbefehle“ und tippe auf +.</li><li>Füge die Aktion „Health-Messungen suchen“ hinzu. Typ: Schritte. Filter: Startdatum ist in den letzten 7 Tagen. Gruppieren nach: Tag. Fehlende ausfüllen: aus.</li><li>Füge die Aktion „Text“ hinzu, mit drei Zeilen:<br>1. das Wort <code>Schritte</code><br>2. die Variable „Health-Messungen“, darin „Startdatum“ wählen, Datumsformat ISO 8601<br>3. noch mal die Variable „Health-Messungen“, darin „Wert“ wählen</li><li>Füge die Aktion „Base64-codieren“ hinzu. Zeilenumbrüche: keine.</li><li>Füge die Aktion „Inhalte von URL abrufen“ hinzu und setz diese Adresse ein. Ersetz DATUM durch die Variable „Aktuelles Datum“ im eigenen Format <code>yyyy-MM-dd-HHmmss</code>.<br><code>https://api.github.com/repos/${esc(gl.repo)}/contents/apple/DATUM.txt</code></li><li>Klapp die Aktion auf. Methode: PUT. Neuer Header: <code>Authorization</code>, als Wert dein kopierter Schlüssel.</li><li>Haupttext: JSON, zwei Textfelder. <code>message</code> bekommt das Wort Health, <code>content</code> das Ergebnis von „Base64-codieren“.</li><li>Starte ihn einmal und erlaub alle Zugriffe. Öffne dann diese App: Die Schritte sollten auftauchen.</li><li>Unter „Automation“ kannst du ihn täglich starten lassen. Das iPhone muss dabei entsperrt sein.</li></ol><div class="act"><button class="fill" data-a="key">Schlüssel kopieren</button><button data-a="url">Adresse kopieren</button></div><p class="mut">Für <code>Gewicht</code> und <code>Ruhepuls</code> machst du dasselbe noch mal und hängst im Text je drei Zeilen an.</p>` : '<p>Richte zuerst den Abgleich ein. Der Kurzbefehl legt deine Werte dort ab.</p>'}</details></section>
-  <section>${themeSeg()}<p class="mut">Farben, Größe und Reihenfolge der Kacheln änderst du unter „Heute“ mit „Anpassen“.</p></section>
   <section class="wide"><h2>Ziele und Saison</h2><form id="sform"><div class="g">${num('sleep', 'Schlafziel in Stunden', s.sleep / 60, 4, 12).replace('type="number"', 'type="number" step="0.25"')}${num('steps', 'Schritte pro Tag', s.steps, 1000, 50000)}${num('hf', 'Maximalpuls', s.hf, 150, 230)}${date('fb', 'Fußballtraining ab', s.fb)}${date('sp', 'Spielbetrieb ab', s.sp)}<label class="fld">Spieltag<select name="match">${[1, 2, 3, 4, 5, 6, 0].map(n => `<option value="${n}" ${n === s.match ? 'selected' : ''}>${WL[n]}</option>`).join('')}</select></label></div>
     <fieldset class="seg"><legend>Trainingstage Fußball</legend>${[1, 2, 3, 4, 5, 6, 0].map(n => `<label><input type="checkbox" name="days" value="${n}" ${s.days.includes(n) ? 'checked' : ''}><span>${WD[n]}</span></label>`).join('')}</fieldset>
     <table class="goals"><thead><tr><th>Pro Woche</th><th>Kraft</th><th>Zone 2 (min)</th><th>Intervalle</th></tr></thead><tbody>${PH.map((p, i) => `<tr><th>${p}</th>${[['k', 7], ['z', 400], ['i', 3]].map(([k, m]) => `<td><input type="number" inputmode="numeric" name="t${i}${k}" value="${esc(s.t[i][k])}" min="0" max="${m}" required aria-label="${p}, ${N[k]}"></td>`).join('')}</tr>`).join('')}</tbody></table>
@@ -262,12 +264,18 @@ const leaveDemo = () => { isDemo = false; clearInterval(demoBeat); P.live = []; 
 const real = () => { if (isDemo) { say('In den Beispieldaten geht das nicht. Tippe oben auf Beenden.'); return false; } return true; };
 
 /* ---------- Bedienung ---------- */
+// Jeder Bereich merkt sich, wie weit er gescrollt war. Aus einer Kachel heraus geht es oben los.
+const VIEWS = ['heute', 'training', 'schlaf', 'verlauf', 'mehr'], seen = {};
+const show = v => { seen[view] = scrollY; view = v; sel = null; editing = false; draw(); scrollTo(0, seen[v] || 0); };
+const open = v => { const d = Math.sign(VIEWS.indexOf(v) - VIEWS.indexOf(view)); seen[v] = 0; show(v); if (d) enter(d); };
+// Tönung und Glas ohne Neuzeichnen sichern, damit der Regler unter dem Finger bleibt
+const setLook = f => { f(S.set); S.set.u = Date.now(); paintLook(S.set); if (!isDemo) try { save(S); } catch {} later(); };
 const A = {
   puls: pulseSheet, plurl: () => navigator.clipboard.writeText(home() + '#puls').then(() => tell('Adresse kopiert.'), () => tell('Kopieren ging nicht.')), plstop: () => { stop(true); onPulse.state('aus'); }, plreload: () => { location.hash = 'puls'; location.reload(); },
   plstart: () => { tell(''); P.live = []; start(onPulse).catch(liveError); }, plsearch: () => { tell(''); P.live = []; search(onPulse).catch(liveError); },
   today, tile: tileSheet, edittiles: () => { editing = !editing; draw(); $('.tiles').classList.add('pop'); if (editing) scrollTo(0, 0); }, show: v => slide(() => setTile(T => { const i = T.findIndex(x => x.k === v), [x] = T.splice(i, 1); x.on = true; T.splice(T.findLastIndex(y => y.on) + 1, 0, x); })),
   hide: v => slide(() => setTile(T => T.find(x => x.k === v).on = false)), resettiles: () => { const old = S.set.tiles; slide(() => setS(s => { s.tiles = null; })); say('Startanordnung wiederhergestellt.', () => setS(s => { s.tiles = old; })); },
-  go: v => { view = v; sel = null; editing = false; draw(); scrollTo(0, 0); }, metric: v => { const same = view === 'verlauf'; metric = v; view = 'verlauf'; draw(); if (!same) scrollTo(0, 0); }, day: v => { sel = v; draw(); },
+  go: v => open(v), metric: v => { metric = v; view === 'verlauf' ? draw() : open('verlauf'); }, day: v => { sel = v; draw(); },
   sync: () => real() && loadGoogle(), demo: () => { stop(); S = demo(now()); isDemo = true; clearInterval(demoBeat); P.live = []; let b = 128; demoBeat = setInterval(() => { b += Math.round((Math.random() - .5) * 5 + (132 - b) * .08); onPulse.beat(b); }, 1000); view = 'heute'; draw(); scrollTo(0, 0); }, undemo: leaveDemo,
   done: v => { if ($('#sheet').open) $('#sheet').close(); const x = ctx().R.P[now()][+v]; addLog({ t: x.t, min: x.min || MIN[x.t], foc: x.foc || null, d: now() }); },
   log: v => { const x = v !== undefined ? ctx().R.P[now()][+v] : { t: 'k' }; sheet({ t: x.t, foc: x.foc, min: x.min || MIN[x.t], d: now(), sets: [] }); },
@@ -282,15 +290,18 @@ document.addEventListener('click', e => { const b = e.target.closest('[data-a]')
 document.addEventListener('change', async e => {
   const t = e.target, c = t.dataset.c, f = t.files?.[0];
   if (t.name === 'theme') setS(s => s.theme = t.value);
-  else if (t.name === 'tsize' || t.name === 'tcol') { slide(() => setTile(T => T.find(x => x.k === t.dataset.k)[t.name === 'tsize' ? 's' : 'c'] = t.value)); reveal(t.dataset.k); }
+  else if (t.name === 'tint') { setLook(s => s.tint = t.value); t.closest('fieldset').querySelector('output').textContent = TINTS[t.value]; }
+  else if (t.name === 'glass') setLook(s => s.glass = +t.value);
+  else if (t.name === 'tsize') { slide(() => setTile(T => T.find(x => x.k === t.dataset.k).s = t.value)); reveal(t.dataset.k); }
   else if (t.name === 'feel') setS(s => s.feel = { d: now(), v: +t.value });
   else if (t.name === 'range') { range = +t.value; draw(); }
   else if (c === 'ex') { exSel = t.value; draw(); }
   else if (c === 'apple' && f && real()) loadApple(f);
-  else if (c === 'restore' && f && real()) { const old = S; try { const j = JSON.parse(await f.text()); if (!j.set || !j.log) throw 0; S = clean(j); ['heute', 'training', 'schlaf', 'verlauf', 'mehr'].forEach(v => V[v](ctx())); put(() => {}); say('Sicherung geladen.', () => put(() => S = old)); } catch { S = old; draw(); say('Diese Datei ist keine Sicherung aus dieser App.'); } }
+  else if (c === 'restore' && f && real()) { const old = S; try { const j = JSON.parse(await f.text()); if (!j.set || !j.log) throw 0; S = clean(j); VIEWS.forEach(v => V[v](ctx())); put(() => {}); say('Sicherung geladen.', () => put(() => S = old)); } catch { S = old; draw(); say('Diese Datei ist keine Sicherung aus dieser App.'); } }
   else if (t.form?.id === 'lform' && t.name === 't') { gym(); if (!edit) t.form.min.value = MIN[t.value]; }
   else if (t.form?.id === 'lform' && t.name === 'foc' && !edit) $('#sets').innerHTML = suggest(t.value);
 });
+document.addEventListener('input', e => { if (e.target.name === 'glass') paintLook({ ...S.set, glass: +e.target.value }); });
 document.addEventListener('submit', e => {
   e.preventDefault(); const f = e.target, d = new FormData(f), g = k => d.get(k);
   if (f.id === 'gform') { if (!real()) return; setS(s => s.client = g('client').trim()); loadGoogle(); }
@@ -315,14 +326,18 @@ enableDrag(o => setTile(T => { const m = Object.fromEntries(T.map(x => [x.k, x])
 document.addEventListener('keydown', e => { const n = { ArrowLeft: -1, ArrowUp: -1, ArrowRight: 1, ArrowDown: 1 }[e.key], k = n && e.target.closest?.('.edit .hit')?.dataset.v; if (k) { e.preventDefault(); slide(() => shift(k, n)); } });
 
 const V = { heute, training, schlaf, verlauf, mehr };
+const html = v => (isDemo ? '<div class="demo"><span>Du siehst Beispieldaten.</span><button data-a="undemo">Beenden</button></div>' : '') + V[v](ctx());
+let started = false;
 function draw() {
-  if (dragging()) return; document.body.classList.toggle('editing', editing); document.documentElement.dataset.theme = ['light', 'dark'].includes(S.set.theme) ? S.set.theme : 'auto';
+  if (dragging()) return; document.body.classList.toggle('editing', editing); document.documentElement.dataset.theme = ['light', 'dark'].includes(S.set.theme) ? S.set.theme : 'auto'; paintLook(S.set);
   const k = document.activeElement?.dataset, a = k?.a && [k.a, k.v];
-  $('main').innerHTML = (isDemo ? '<div class="demo"><span>Du siehst Beispieldaten.</span><button data-a="undemo">Beenden</button></div>' : '') + V[view](ctx());
-  $('main').className = view; paintPulse(); $('meta[name=theme-color]').content = getComputedStyle(document.body).backgroundColor;
+  $('main').innerHTML = html(view);
+  $('main').className = 'page ' + view; paintPulse(); $('meta[name=theme-color]').content = getComputedStyle(document.documentElement).backgroundColor;
   document.querySelectorAll('.tabs button').forEach(b => b.dataset.v === view ? b.setAttribute('aria-current', 'page') : b.removeAttribute('aria-current'));
+  place(VIEWS.indexOf(view), !started); started = true;
   if (a) [...document.querySelectorAll('main [data-a]')].find(b => b.dataset.a === a[0] && b.dataset.v === a[1])?.focus({ preventScroll: true });
 }
+enableGlass({ views: VIEWS, html: i => html(VIEWS[i]), top: i => seen[VIEWS[i]] || 0, show: i => show(VIEWS[i]), free: () => !editing && !$('#sheet').open });
 
 const back = takeLogin();
 draw(); cloud();
