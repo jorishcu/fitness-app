@@ -2,7 +2,7 @@ import { WD, WL, N, MIN, iso, dt, add, diff, wd, mon, fmt, phase, plan, lab, why
 import { load, save, clean, merged, sessions, readiness, val, span, mean, e1rm } from './data.js';
 import { chart, spark, night, clock, esc, STG } from './charts.js';
 import { login, takeLogin, token, forget, sync, home, recentPulse } from './google.js';
-import { canLive, start, stop, zoneOf, perMinute, ZONES } from './pulse.js';
+import { canLive, start, resume, stop, zoneOf, perMinute, ZONES } from './pulse.js';
 import { readApple } from './apple.js';
 import { link, unlink, connect, cloudSync, merge } from './cloud.js';
 import { COLORS, SIZES, TILES, layout } from './tiles.js';
@@ -11,7 +11,7 @@ import { demo } from './demo.js';
 
 const $ = q => document.querySelector(q), now = () => iso(new Date());
 let S = load(), isDemo = false, view = 'heute', metric = 'steps', range = 30, sel = null, exSel = null, busy = '', edit = null, t0, tc, syncing = false, editing = false;
-const VERSION = '25.12.2026, Nr. 5';
+const VERSION = '28.12.2026, Nr. 6';
 const FOC = ['Unterkörper', 'Oberkörper', 'Ganzkörper'], PH = ['Winterpause', 'Vorbereitung', 'Saison'];
 const EX = {
   Unterkörper: [['Kniebeuge', 4, 6], ['Rumänisches Kreuzheben', 3, 8], ['Bulgarische Kniebeuge', 3, 8], ['Nordic Curls', 3, 5], ['Wadenheben', 3, 12]],
@@ -82,12 +82,22 @@ async function pollPulse() {
   try { const m = perMinute(await recentPulse()); if (m.length) { P.pts = m; localStorage.setItem('fit.pulse', JSON.stringify(m)); paintPulse(); } } catch (e) { console.warn('Puls', e); }
 }
 setInterval(() => { pollPulse(); if (!isLive()) document.querySelectorAll('[data-p=src]').forEach(e => e.textContent = pulseSrc()); }, 6e4);
+const SHARE = 'Öffne die Google-Health-App, tippe auf Verbindungen, Fitbit Air, „Herzfrequenz teilen“ und schalte dort „Immer sichtbar“ („Always visible“) ein.';
+const IOS = /iPhone|iPad/.test(navigator.userAgent) || navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1;
+function liveHelp() {
+  const last = '<p class="mut">Hier siehst du den letzten Wert von Google Health. Er ist meist ein paar Minuten alt.</p>';
+  if (!IOS) return `<section><h2>Sekundengenau live</h2><p>Dieser Browser kann kein Bluetooth. Öffne die App in Chrome oder Edge.</p></section>${last}`;
+  if (navigator.standalone) return `<section><h2>Sekundengenau live</h2><p>Das geht nur in Safari, nicht über das Symbol auf dem Homescreen.</p><div class="act"><a class="fill" href="x-safari-${home()}#puls">In Safari öffnen</a><button data-a="plurl">Adresse kopieren</button></div></section>${last}`;
+  return `<section><h2>Einmal einrichten</h2><ol><li>${SHARE}</li><li>Lade die kostenlose App <a href="https://apps.apple.com/app/id6761301368" target="_blank" rel="noopener">beacio</a>. Sie bringt Safari Bluetooth bei.</li><li>Tippe hier in Safari neben der Adresse auf das Seitenmenü, dann auf „Erweiterungen verwalten“, und schalte beacio ein.</li><li>Tippe im selben Menü auf beacio und erlaube es immer für diese Website.</li><li>Lade die Seite neu. Dann steht hier „Live verbinden“.</li></ol><div class="act"><button class="fill" data-a="plreload">Seite neu laden</button></div></section>${last}`;
+}
+// Im Puls-Fenster melden, denn die normale Meldung läge dahinter
+const tell = t => { const e = $('#sheet').open && $('#sheet .tell'); e ? e.textContent = t : say(t); };
+const liveError = e => /not enabled/i.test(e.message) ? tell('Tippe neben der Adresse auf das Seitenmenü, dann auf beacio und „Enable Web Bluetooth“.') : /reload this page|activation timed out/i.test(e.message) ? tell('Lade die Seite neu und tippe noch einmal auf „Live verbinden“.') : e.name === 'NotFoundError' ? 0 : tell('Das Fitbit antwortet nicht. Ist „Herzfrequenz teilen“ an und das Armband in der Nähe?');
 function pulseSheet() {
   $('#sheet').className = 'pulse';
   $('#sheet').innerHTML = `<div class="sheet"><header><h2>Puls</h2><button data-a="close">Schließen</button></header>
-  <div class="now c-${layout(S.set.tiles).find(q => q.k === 'puls').c}"><p><span data-p="src"></span></p><strong>${HEART}<span data-p="bpm"></span></strong><p data-p="zone"></p>${line([], 'data-p="line"')}<div class="zb" data-p="bar" aria-hidden="true">${ZONES.map(() => '<i></i>').join('')}</div></div><dl class="sum" data-p="sum"></dl>
-  ${isLive() ? '<div class="act"><button data-a="plstop">Live beenden</button></div>' : canLive() ? `<div class="act"><button class="fill" data-a="plstart">Live verbinden</button></div><p class="mut">Vorher in der Google-Health-App: Verbindungen, Fitbit Air, „Herzfrequenz teilen“ einschalten.</p>`
-    : `<section><h2>Sekundengenau live</h2><p>Safari darf kein Bluetooth. Mit dem kostenlosen Browser Bluefy geht es:</p><ol><li>Öffne die Google-Health-App, tippe auf Verbindungen, dann Fitbit Air, und schalte „Herzfrequenz teilen“ ein.</li><li>Lade <a href="https://apps.apple.com/app/id1492822055" target="_blank" rel="noopener">Bluefy</a> aus dem App Store und erlaub Bluetooth.</li><li>Kopier die Adresse und öffne sie in Bluefy. Tippe dort auf „Live verbinden“ und wähle dein Fitbit.</li></ol><div class="act"><button class="fill" data-a="plurl">Adresse kopieren</button></div></section><p class="mut">Hier siehst du den letzten Wert von Google Health. Er ist meist ein paar Minuten alt und wird jede Minute neu geholt, solange du angemeldet bist.</p>`}</div>`;
+  <div class="now c-${layout(S.set.tiles).find(q => q.k === 'puls').c}"><p><span data-p="src"></span></p><strong>${HEART}<span data-p="bpm"></span></strong><p data-p="zone"></p>${line([], 'data-p="line"')}<div class="zb" data-p="bar" aria-hidden="true">${ZONES.map(() => '<i></i>').join('')}</div></div><dl class="sum" data-p="sum"></dl><p class="tell" role="status"></p>
+  ${isLive() ? '<div class="act"><button data-a="plstop">Live beenden</button></div>' : canLive() ? `<div class="act"><button class="fill" data-a="plstart">Live verbinden</button></div><p class="mut">Fitbit nicht in der Liste? ${SHARE}</p>` : liveHelp()}</div>`;
   paintPulse(); if (!$('#sheet').open) $('#sheet').showModal();
 }
 
@@ -252,12 +262,12 @@ const real = () => { if (isDemo) { say('In den Beispieldaten geht das nicht. Tip
 
 /* ---------- Bedienung ---------- */
 const A = {
-  puls: pulseSheet, plurl: () => navigator.clipboard.writeText(home() + '#puls').then(() => say('Adresse kopiert.'), () => say('Kopieren ging nicht.')), plstop: () => { stop(); onPulse.state('aus'); },
-  plstart: () => { P.live = []; start(onPulse).catch(e => e.name === 'NotFoundError' ? 0 : say('Das Fitbit antwortet nicht. Ist „Herzfrequenz teilen“ an und das Armband in der Nähe?')); },
+  puls: pulseSheet, plurl: () => navigator.clipboard.writeText(home() + '#puls').then(() => tell('Adresse kopiert.'), () => tell('Kopieren ging nicht.')), plstop: () => { stop(true); onPulse.state('aus'); }, plreload: () => { location.hash = 'puls'; location.reload(); },
+  plstart: () => { tell(''); P.live = []; start(onPulse).catch(liveError); },
   today, tile: tileSheet, edittiles: () => { editing = !editing; draw(); $('.tiles').classList.add('pop'); if (editing) scrollTo(0, 0); }, show: v => slide(() => setTile(T => { const i = T.findIndex(x => x.k === v), [x] = T.splice(i, 1); x.on = true; T.splice(T.findLastIndex(y => y.on) + 1, 0, x); })),
   hide: v => slide(() => setTile(T => T.find(x => x.k === v).on = false)), resettiles: () => { const old = S.set.tiles; slide(() => setS(s => { s.tiles = null; })); say('Startanordnung wiederhergestellt.', () => setS(s => { s.tiles = old; })); },
   go: v => { view = v; sel = null; editing = false; draw(); scrollTo(0, 0); }, metric: v => { const same = view === 'verlauf'; metric = v; view = 'verlauf'; draw(); if (!same) scrollTo(0, 0); }, day: v => { sel = v; draw(); },
-  sync: () => real() && loadGoogle(), demo: () => { S = demo(now()); isDemo = true; clearInterval(demoBeat); P.live = []; let b = 128; demoBeat = setInterval(() => { b += Math.round((Math.random() - .5) * 5 + (132 - b) * .08); onPulse.beat(b); }, 1000); view = 'heute'; draw(); scrollTo(0, 0); }, undemo: leaveDemo,
+  sync: () => real() && loadGoogle(), demo: () => { stop(); S = demo(now()); isDemo = true; clearInterval(demoBeat); P.live = []; let b = 128; demoBeat = setInterval(() => { b += Math.round((Math.random() - .5) * 5 + (132 - b) * .08); onPulse.beat(b); }, 1000); view = 'heute'; draw(); scrollTo(0, 0); }, undemo: leaveDemo,
   done: v => { if ($('#sheet').open) $('#sheet').close(); const x = ctx().R.P[now()][+v]; addLog({ t: x.t, min: x.min || MIN[x.t], foc: x.foc || null, d: now() }); },
   log: v => { const x = v !== undefined ? ctx().R.P[now()][+v] : { t: 'k' }; sheet({ t: x.t, foc: x.foc, min: x.min || MIN[x.t], d: now(), sets: [] }); },
   edit: v => { const x = sessions(S).find(y => y.id === v); if (x) sheet(x, x); },
@@ -317,6 +327,10 @@ const back = takeLogin();
 draw(); cloud();
 if (back === 'ok') loadGoogle(); else if (back) say(back); else if (S.set.client && token()) loadGoogle();
 if (new URLSearchParams(location.search).has('demo')) A.demo();
+const live = () => { if (!isDemo) resume(onPulse, location.hash === '#puls'); };
 if (location.hash === '#puls') pulseSheet();
+live();
+// beacio kann sich erst nach dem Laden der Seite melden
+addEventListener('beacio:extension:ready', () => { if ($('#sheet').open && $('#sheet').classList.contains('pulse') && !isLive()) pulseSheet(); live(); });
 navigator.storage?.persist?.();
 navigator.serviceWorker?.register('sw.js').catch(() => {});

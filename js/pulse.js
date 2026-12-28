@@ -1,27 +1,42 @@
 // Live-Puls über den Bluetooth-Standard „Heart Rate Service“. Das Fitbit sendet ihn, wenn „Herzfrequenz teilen“ an ist.
+// Safari kann das nur mit der Erweiterung beacio, Chrome auf Android und am Computer von sich aus.
 export const canLive = () => !!navigator.bluetooth?.requestDevice;
 // Messwert lesen: Bit 0 sagt, ob der Puls 1 oder 2 Byte hat. Bits 1 und 2: Sensor erkennt keinen Hautkontakt.
 export function readBeat(v) { const f = v.getUint8(0); return (f & 6) === 4 ? 0 : f & 1 ? v.getUint16(1, true) : v.getUint8(1); }
 
-let dev = null, want = false, lock = null, dog = 0;
-const wake = async () => { try { if (want && !document.hidden) lock = await navigator.wakeLock?.request('screen'); } catch {} };
-document.addEventListener?.('visibilitychange', wake);
-async function open(on) {
-  const s = await (await dev.gatt.connect()).getPrimaryService('heart_rate'), c = await s.getCharacteristic('heart_rate_measurement');
-  c.addEventListener('characteristicvaluechanged', e => { const b = readBeat(e.target.value); clearTimeout(dog); dog = setTimeout(() => want && on.state('weg'), 8000); b ? on.beat(b) : on.state('weg'); });
-  await c.startNotifications(); on.state('live');
+let dev = null, out = null, want = false, linked = false, stay = false, lock = null, dog = 0, run = 0, nap = () => {};
+const KEY = 'fit.live', save = id => { try { id ? localStorage.setItem(KEY, id) : localStorage.removeItem(KEY); } catch {} }, saved = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
+const wake = async () => { try { if (want && stay && !document.hidden) lock = await navigator.wakeLock?.request('screen'); } catch {} };
+// Zurück in der App: sofort weiter verbinden statt die Wartezeit abzusitzen
+document.addEventListener?.('visibilitychange', () => { if (document.hidden) return; wake(); nap(); if (linked && !dev.gatt.connected) lost(); });
+// Feste Funktionen, damit nach einem neuen Verbinden nichts doppelt gezählt wird
+const beat = e => { if (!want) return; const b = readBeat(e.target.value); clearTimeout(dog); dog = setTimeout(() => want && out.state('weg'), 8000); b ? out.beat(b) : out.state('weg'); };
+const lost = () => { if (want && linked) { linked = false; again(); } };
+async function open() {
+  const me = run, d = dev; let t;
+  const link = async () => { const s = await (await d.gatt.connect()).getPrimaryService('heart_rate'), c = await s.getCharacteristic('heart_rate_measurement'); c.addEventListener('characteristicvaluechanged', beat); await c.startNotifications(); };
+  // 25 Sekunden, weil das iPhone beim ersten Mal nach der Kopplung fragen kann
+  try { await Promise.race([link(), new Promise((_, no) => t = setTimeout(() => { d.gatt.disconnect(); no(new Error('Zeit abgelaufen')); }, 25000))]); } finally { clearTimeout(t); }
+  if (me === run) { linked = true; out.state('live'); }
 }
-export async function start(on) {
-  dev = await navigator.bluetooth.requestDevice({ filters: [{ services: ['heart_rate'] }, { namePrefix: 'Fitbit' }, { namePrefix: 'Google' }], optionalServices: ['heart_rate'] });
-  want = true; on.state('sucht');
-  dev.addEventListener('gattserverdisconnected', async () => {
-    for (let i = 0; want && i < 20; i++) { on.state('sucht'); await new Promise(r => setTimeout(r, Math.min(1000 * 2 ** i, 15000))); try { if (want) await open(on); return; } catch {} }
-    if (want) { stop(); on.state('aus'); }
-  });
-  try { await open(on); } catch (e) { stop(); on.state('aus'); throw e; }
-  wake();
+async function again() {
+  const me = run;
+  for (let i = 0; me === run && i < 20; i++) { out.state('sucht'); await new Promise(r => { nap = r; setTimeout(r, Math.min(1000 * 2 ** i, 15000)); }); if (me !== run) return; try { return await open(); } catch {} }
+  if (me === run) { stop(); out.state('aus'); }
 }
-export function stop() { want = false; clearTimeout(dog); lock?.release?.().catch(() => {}); lock = null; if (dev?.gatt?.connected) dev.gatt.disconnect(); }
+async function use(d, on, awake) {
+  stop(); dev = d; out = on; want = true; stay = awake; const me = run; on.state('sucht');
+  dev.addEventListener('gattserverdisconnected', lost);
+  try { await open(); } catch (e) { if (me !== run) return; stop(); on.state('aus'); throw e; }
+  if (me === run) { save(d.id); wake(); }
+}
+export const start = async on => use(await navigator.bluetooth.requestDevice({ filters: [{ services: ['heart_rate'] }, { namePrefix: 'Fitbit' }, { namePrefix: 'Google' }], optionalServices: ['heart_rate'] }), on, true);
+// Beim Öffnen ohne Auswahl weitermachen, wenn der Browser sich das Armband gemerkt hat
+export async function resume(on, awake) {
+  const id = saved(); if (want || !id || !navigator.bluetooth?.getDevices) return;
+  try { const l = await navigator.bluetooth.getDevices(), d = l.find(x => x.id === id) || l[0]; if (d && !want) await use(d, on, awake); } catch (e) { console.warn('Puls', e); }
+}
+export function stop(forget) { want = linked = false; run++; nap(); clearTimeout(dog); lock?.release?.().catch(() => {}); lock = null; if (forget) save(); if (dev?.gatt?.connected) dev.gatt.disconnect(); }
 
 // Zonen in Prozent vom Maximalpuls
 export const ZONES = [[0, 'Ruhe'], [50, 'Sehr locker'], [60, 'Zone 2, locker'], [70, 'Mittel'], [80, 'Hart'], [90, 'Maximal']];
