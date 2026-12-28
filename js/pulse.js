@@ -4,8 +4,9 @@ export const canLive = () => !!navigator.bluetooth?.requestDevice;
 // Messwert lesen: Bit 0 sagt, ob der Puls 1 oder 2 Byte hat. Bits 1 und 2: Sensor erkennt keinen Hautkontakt.
 export function readBeat(v) { const f = v.getUint8(0); return (f & 6) === 4 ? 0 : f & 1 ? v.getUint16(1, true) : v.getUint8(1); }
 
-let dev = null, out = null, want = false, linked = false, stay = false, lock = null, dog = 0, run = 0, nap = () => {};
-const KEY = 'fit.live', save = id => { try { id ? localStorage.setItem(KEY, id) : localStorage.removeItem(KEY); } catch {} }, saved = () => { try { return localStorage.getItem(KEY); } catch { return null; } };
+let mine = null, dev = null, out = null, want = false, linked = false, stay = false, lock = null, dog = 0, run = 0, nap = () => {};
+// Merkt sich das zuletzt genutzte Armband und ob es sich beim Öffnen von selbst verbinden soll
+const mem = (k, v) => { try { return v === undefined ? localStorage.getItem(k) : localStorage.setItem(k, v); } catch { return null; } };
 const wake = async () => { try { if (want && stay && !document.hidden) lock = await navigator.wakeLock?.request('screen'); } catch {} };
 // Zurück in der App: sofort weiter verbinden statt die Wartezeit abzusitzen
 document.addEventListener?.('visibilitychange', () => { if (document.hidden) return; wake(); nap(); if (linked && !dev.gatt.connected) lost(); });
@@ -28,15 +29,16 @@ async function use(d, on, awake) {
   stop(); dev = d; out = on; want = true; stay = awake; const me = run; on.state('sucht');
   dev.addEventListener('gattserverdisconnected', lost);
   try { await open(); } catch (e) { if (me !== run) return; stop(); on.state('aus'); throw e; }
-  if (me === run) { save(d.id); wake(); }
+  if (me === run) { mine = d; mem('fit.live', d.id); mem('fit.auto', 'an'); wake(); }
 }
-export const start = async on => use(await navigator.bluetooth.requestDevice({ filters: [{ services: ['heart_rate'] }, { namePrefix: 'Fitbit' }, { namePrefix: 'Google' }], optionalServices: ['heart_rate'] }), on, true);
-// Beim Öffnen ohne Auswahl weitermachen, wenn der Browser sich das Armband gemerkt hat
-export async function resume(on, awake) {
-  const id = saved(); if (want || !id || !navigator.bluetooth?.getDevices) return;
-  try { const l = await navigator.bluetooth.getDevices(), d = l.find(x => x.id === id) || l[0]; if (d && !want) await use(d, on, awake); } catch (e) { console.warn('Puls', e); }
-}
-export function stop(forget) { want = linked = false; run++; nap(); clearTimeout(dog); lock?.release?.().catch(() => {}); lock = null; if (forget) save(); if (dev?.gatt?.connected) dev.gatt.disconnect(); }
+// Verbunden mit Google Health taucht das Fitbit in der Suche oft nicht auf. Ein gemerktes Armband braucht keine Suche.
+export const known = () => !!mine;
+export async function recall() { try { const l = await navigator.bluetooth?.getDevices?.() || [], id = mem('fit.live'); mine = l.find(x => x.id === id) || mine || l.at(-1) || null; } catch (e) { console.warn('Puls', e); } }
+export const search = async on => use(await navigator.bluetooth.requestDevice({ filters: [{ services: ['heart_rate'] }, { namePrefix: 'Fitbit' }, { namePrefix: 'Google' }], optionalServices: ['heart_rate'] }), on, true);
+export const start = on => mine ? use(mine, on, true) : search(on);
+// Beim Öffnen von selbst weitermachen, außer man hat zuletzt beendet
+export async function resume(on, awake) { if (want || !mine || mem('fit.auto') !== 'an') return; try { await use(mine, on, awake); } catch (e) { console.warn('Puls', e); } }
+export function stop(quit) { want = linked = false; run++; nap(); clearTimeout(dog); lock?.release?.().catch(() => {}); lock = null; if (quit) mem('fit.auto', 'aus'); if (dev?.gatt?.connected) dev.gatt.disconnect(); }
 
 // Zonen in Prozent vom Maximalpuls
 export const ZONES = [[0, 'Ruhe'], [50, 'Sehr locker'], [60, 'Zone 2, locker'], [70, 'Mittel'], [80, 'Hart'], [90, 'Maximal']];
