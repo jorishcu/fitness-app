@@ -1,11 +1,11 @@
 import { WD, WL, N, MIN, iso, dt, add, wd, mon, fmt, plan, lab, why, cls, load as strain, hard, readGym, gymText } from './plan.js';
 import { events, sport, keyOf, readCal, mergeCal } from './calendar.js';
-import { load, save, clean, merged, sessions, readiness, val, span, mean, e1rm } from './data.js';
+import { load, save, clean, merged, sessions, visits, readiness, val, span, hist, mean, e1rm } from './data.js';
 import { chart, spark, night, clock, esc, STG } from './charts.js';
 import { login, takeLogin, token, forget, sync, home, recentPulse } from './google.js';
 import { canLive, known, recall, start, search, resume, stop, zoneOf, perMinute, ZONES } from './pulse.js';
 import { readApple } from './apple.js';
-import { link, unlink, connect, cloudSync, merge, saveFeed } from './cloud.js';
+import { link, unlink, connect, cloudSync, merge, saveFeed, visitUrl, fetchVisits } from './cloud.js';
 import { SIZES, TILES, layout } from './tiles.js';
 import { enableDrag, dragging, slide } from './drag.js';
 import { demo } from './demo.js';
@@ -13,12 +13,15 @@ import { TINTS, look, paintLook, enableGlass, place, enter } from './glass.js';
 
 const $ = q => document.querySelector(q), now = () => iso(new Date());
 let S = load(), isDemo = false, view = 'heute', metric = 'steps', range = 30, sel = null, exSel = null, busy = '', edit = null, t0, tc, syncing = false, editing = false;
-const VERSION = '29.12.2026, Nr. 10';
+const VERSION = '29.12.2026, Nr. 11';
 const hm = m => m == null ? '' : Math.round(m) < 60 ? Math.round(m) + ' min' : Math.floor(Math.round(m) / 60) + ' h ' + String(Math.round(m) % 60).padStart(2, '0'), de = (v, n = 0) => v.toLocaleString('de-DE', { maximumFractionDigits: n });
 const M = {
   steps: ['Schritte', 'var(--a)', v => de(v), 'bar'], sleep: ['Schlaf', 'var(--s)', hm, 'bar'], rhr: ['Ruhepuls', 'var(--h)', v => de(v) + ' bpm', 'line'], hrv: ['HRV', 'var(--h)', v => de(v) + ' ms', 'line'],
   azm: ['Aktivzonen', 'var(--a)', v => de(v) + ' min', 'bar'], kcal: ['Aktive Kalorien', 'var(--a)', v => de(v) + ' kcal', 'bar'], km: ['Strecke', 'var(--a)', v => de(v, 1) + ' km', 'bar'], weight: ['Gewicht', 'var(--ink)', v => de(v, 1) + ' kg', 'line'],
-  vo2: ['VO2max', 'var(--h)', v => de(v, 1), 'line'], spo2: ['Sauerstoff', 'var(--h)', v => de(v, 1) + ' %', 'line'], resp: ['Atemfrequenz', 'var(--h)', v => de(v, 1) + '/min', 'line'] };
+  vo2: ['VO2max', 'var(--h)', v => de(v, 1), 'line'], spo2: ['Sauerstoff', 'var(--h)', v => de(v, 1) + ' %', 'line'], resp: ['Atemfrequenz', 'var(--h)', v => de(v, 1) + '/min', 'line'],
+  fat: ['Körperfett', 'var(--a)', v => de(v, 1) + ' %', 'line'], ...Object.fromEntries([['muscle', 'Muskeln'], ['water', 'Wasser'], ['bone', 'Knochen']].map(([k, n]) => [k, [n, 'var(--h)', v => `${de(v, 1)} ${unit(k)}`, 'line']])) };
+// Körperwerte vom Body Analyzer: erlaubter Bereich und Einheit. Manche Geräte zeigen Prozent, manche Kilogramm.
+const BODY = { weight: [30, 300], fat: [2, 70], muscle: [5, 200], water: [5, 200], bone: [.5, 30] }, UNIT = { muscle: 'kg', water: '%', bone: 'kg' }, unit = k => S.set.unit?.[k] || UNIT[k];
 const TY = [['z', 'Zone 2'], ['k', 'Kraft'], ['f', 'Fußball'], ['i', 'Intervalle']];
 
 const say = (t, undo) => { const e = $('#stat'); clearTimeout(t0); e.textContent = t; if (undo) { const b = document.createElement('button'); b.textContent = 'Rückgängig'; b.onclick = () => { e.textContent = ''; undo(); }; e.append(b); } if (t) t0 = setTimeout(() => e.textContent = '', 8000); };
@@ -49,7 +52,8 @@ const agoTxt = ms => { const m = Math.round((Date.now() - ms) / 6e4); return m <
 const RING = { k: 'Kraft', z: 'Ausdauer', i: 'Ausdauer', f: 'Fußball', s: 'Fußball', t: 'Fußball' }, INFO = {
   steps: 'Alle Schritte des Tages.', sleep: 'Zeit, die du wirklich geschlafen hast, ohne Wachphasen.', rhr: 'Herzschläge pro Minute in völliger Ruhe. Bei guter Ausdauer sinkt er über Monate. Liegt er plötzlich 3 oder mehr über deinem Schnitt, bist du oft müde oder wirst krank.',
   hrv: 'Herzfrequenzvariabilität: wie stark die Abstände zwischen deinen Herzschlägen schwanken, im Schlaf gemessen. Liegt sie über deinem Schnitt, bist du meist gut erholt. Vergleich sie nur mit dir selbst.',
-  azm: 'Minuten mit deutlich erhöhtem Puls. Anstrengende Minuten zählen doppelt.', kcal: 'Kalorien, die du durch Bewegung verbraucht hast.', km: 'Zurückgelegte Strecke.', weight: 'Dein eingetragenes oder gewogenes Gewicht.', vo2: 'Geschätzte Ausdauer: wie viel Sauerstoff dein Körper bei voller Belastung nutzen kann. Ändert sich nur langsam.', spo2: 'Sauerstoffsättigung im Blut, im Schlaf gemessen.', resp: 'Atemzüge pro Minute im Schlaf.' };
+  azm: 'Minuten mit deutlich erhöhtem Puls. Anstrengende Minuten zählen doppelt.', kcal: 'Kalorien, die du durch Bewegung verbraucht hast.', km: 'Zurückgelegte Strecke.', weight: 'Dein eingetragenes oder gewogenes Gewicht.', vo2: 'Geschätzte Ausdauer: wie viel Sauerstoff dein Körper bei voller Belastung nutzen kann. Ändert sich nur langsam.', spo2: 'Sauerstoffsättigung im Blut, im Schlaf gemessen.', resp: 'Atemzüge pro Minute im Schlaf.',
+  fat: 'Anteil von Fett an deinem Gewicht. Trinken, Essen und Training verändern die Messung. Miss deshalb immer zur gleichen Tageszeit und achte auf den Trend.', muscle: 'Muskelmasse aus deiner Messung. Kleine Sprünge von Mal zu Mal sind normal.', water: 'Wasser in deinem Körper. Der Wert hängt stark davon ab, wie viel du vorher getrunken hast.', bone: 'Geschätzte Knochenmasse. Sie ändert sich kaum.' };
 const soft = s => esc(s).replace(/(Unter|Ober|Ganz)körper/, '$1&shy;körper').replace('Fußballtraining', 'Fußball&shy;training');
 const best = () => { const o = {}; for (const x of S.log) for (const s of x.sets) if (s.kg > 0 && s.reps > 0) { const q = o[s.ex] ??= {}; q[x.d] = Math.max(q[x.d] || 0, e1rm(s)); } return o; };
 const topEx = o => Object.keys(o).sort((a, b) => Object.keys(o[b]).length - Object.keys(o[a]).length);
@@ -111,6 +115,10 @@ function week(c) {
 function face(k, s, c) {
   const { t, R, D, L, own } = c;
   if (k === 'puls') return [`<h2>Puls<small data-p="src" class="${P.state === 'live' ? 'live' : ''}">${pulseSrc()}</small></h2>${s === 'flach' ? '' : line(pulseVals(60), 'data-p="line"')}<strong>${HEART}<span data-p="bpm">${pulseNow()?.[1] ?? '–'}</span></strong>${s === 'gross' ? '<p data-p="zone"></p>' : ''}`, 'puls'];
+  if (BODY[k]) {
+    const [n, , f] = M[k], h = hist(D, k), l = h.at(-1); if (!l) return [`<h2>${n}</h2><p class="none">Noch keine Messung</p>`, 'body'];
+    return [`<h2>${n}${l[0] === t ? '' : `<small>${l[0] === add(t, -1) ? 'gestern' : dt(l[0]).toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' })}</small>`}</h2>${s === 'flach' ? '' : line(h.slice(s === 'klein' ? -8 : -16).map(x => x[1]))}${big(f(l[1]))}${s === 'gross' && h[1] ? `<p>Davor: ${f(h.at(-2)[1])}</p>` : ''}`, 'metric', k];
+  }
   if (M[k]) {
     const [n, , f, type] = M[k], a = span(D, k, t, s === 'gross' ? 14 : 7), i = span(D, k, t, 14).findLastIndex(v => v != null), all = span(D, k, t, 14), v = all[i], goal = k === 'steps' ? S.set.steps : k === 'sleep' ? S.set.sleep : null;
     const go = k === 'sleep' ? ['go', 'schlaf'] : ['metric', k], when = i < 0 || i === 13 ? '' : i === 12 ? 'gestern' : dt(add(t, i - 13)).toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' });
@@ -130,6 +138,37 @@ function face(k, s, c) {
   const v = Object.keys(o[ex]).sort().map(d => o[ex][d]);
   return [`<h2>${esc(ex)}</h2>${s === 'flach' ? '' : line(v.slice(-12))}<strong>${de(v.at(-1))}<small>kg</small></strong>${s === 'gross' ? '<p>Geschätztes Gewicht, das du genau einmal schaffst.</p>' : ''}`, 'go', 'training'];
 }
+/* Gym-Besuch vom iPhone: erst nachfragen, dann eintragen. Wer nur vorbeiläuft, sagt Nein. */
+const when = d => d === now() ? 'heute' : d === add(now(), -1) ? 'gestern' : `am ${WL[wd(d)]}, ${fmt(d)}`, timeOf = ms => new Date(ms).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' }) + ' Uhr';
+function visitCard() {
+  const v = visits(S)[0]; if (!v) return '';
+  return `<article class="hero"><h2>Warst du im Gym?</h2><p>Dein iPhone war ${when(v.d)} um ${timeOf(v.at)} dort${v.min ? `, ${v.min} Minuten lang` : ''}.</p><div class="act"><button class="fill" data-a="vyes">Ja</button><button data-a="vsets">Mit Gewichten</button><button data-a="vno">Nein</button></div></article>`;
+}
+// Welche Einheit an dem Tag dran war
+const visitLog = v => ({ t: 'k', d: v.d, min: v.min || MIN.k, foc: ctx().R.P[v.d]?.find(x => x.t === 'k')?.foc || S.set.gym.find(g => S.set.week[wd(v.d)].includes(g.id))?.n || null, sets: [] });
+function visitSheet() {
+  modal('', `<div class="sheet"><header><h2>Gym-Besuche erkennen</h2><button data-a="close">Schließen</button></header>${link() && !isDemo ? `<p>Kommst du im Gym an, schickt dein iPhone das Wort „Gym“ in deinen privaten Speicher. Beim nächsten Öffnen fragt die App nach, ob du trainiert hast.</p>
+  <ol><li>Öffne die App „Kurzbefehle“ und leg eine Automation an: „Ankommen“, dein Gym als Ort, „Sofort ausführen“. Hast du sie schon, öffne sie.</li><li>Füg genau eine Aktion hinzu: „Inhalte von URL abrufen“.</li><li>Tippe in der Aktion auf „URL“ und füg die Adresse ein.<div class="act"><button data-a="copy" id="vurl" disabled>Adresse wird geladen …</button></div></li><li>Klapp die Aktion mit dem kleinen Pfeil oder „Mehr anzeigen“ auf. Stell die Methode von GET auf POST.</li><li>Füg bei „Header“ einen Eintrag hinzu. Links schreibst du <code>Authorization</code>, rechts fügst du deinen Schlüssel ein.<div class="act"><button data-a="copy" data-v="key">Schlüssel kopieren</button></div></li><li>Lass den Haupttext auf JSON und füg ein Feld vom Typ „Text“ hinzu. Links schreibst du <code>body</code>, ganz klein, rechts <code>Gym</code>.</li><li>Starte den Kurzbefehl einmal mit dem Play-Knopf. Fragt das iPhone nach api.github.com, wähl „Immer erlauben“.</li><li>Komm hierher zurück und tippe auf „Prüfen“.</li></ol>
+  <p class="tell" role="status"></p><div class="act"><button class="fill" data-a="vcheck">Prüfen</button></div>
+  <details><summary>Auch die Dauer erfassen</summary><p>Leg eine zweite Automation an: „Verlassen“, derselbe Ort, dieselbe Aktion. Nur rechts neben <code>body</code> steht <code>Gym Ende</code>.</p></details><p class="mut">Wenn du deinen Schlüssel später erneuerst, tausch ihn auch im Kurzbefehl aus.</p>` : `<p>${isDemo ? 'In den Beispieldaten geht das nicht. Tippe oben auf Beenden.' : 'Richte zuerst unter „Mehr“ den Abgleich ein. Dort legt dein iPhone den Besuch ab.'}</p>`}</div>`);
+  if ($('#vurl')) visitUrl().then(u => { const b = $('#vurl'); if (b) { b.dataset.v = u; b.disabled = false; b.textContent = 'Adresse kopieren'; } }, e => { const b = $('#vurl'); if (b) b.textContent = 'Nicht geladen'; tell(e.status ? e.message : 'Keine Verbindung zu GitHub. Schließ das Fenster und versuch es noch mal.'); });
+}
+/* Körperwerte: was der Body Analyzer im Gym anzeigt */
+function bodyBox(c) {
+  const r = Object.keys(BODY).map(k => [k, hist(c.D, k)]).filter(x => x[1].length);
+  return `<section class="wide"><h2>Körperwerte</h2>${r.length ? `<div class="rows">${r.map(([k, h]) => { const [d, v] = h.at(-1), p = h.at(-2), z = p && Math.round((v - p[1]) * 10) / 10; return `<button data-a="metric" data-v="${k}"><span><b>${M[k][0]}</b><small>${fmt(d)}${p ? `<br>${z ? (z > 0 ? '+' : '−') + de(Math.abs(z), 1) : 'gleich'}` : ''}</small></span>${spark(h.slice(-12).map(x => x[1]), 'currentColor')}<strong>${M[k][2](v)}</strong></button>`; }).join('')}</div>` : '<p>Trag ein, was der Body Analyzer im Gym anzeigt. Dann siehst du hier, wie sich die Werte entwickeln.</p>'}<div class="act"><button data-a="body">Messung eintragen</button></div></section>`;
+}
+function bodySheet(d = now()) {
+  const o = S.own.days[d] || {}, has = x => Object.values(x).some(v => v != null), old = Object.keys(S.own.days).filter(x => x !== d && has(S.own.days[x])).sort().reverse().slice(0, 8);
+  modal('', `<form id="bform" class="sheet" method="dialog"><header><h2>Messung eintragen</h2><button type="button" data-a="close">Abbrechen</button></header><p class="mut">Übernimm die Zahlen aus der Basic-Fit App. Was du nicht hast, lässt du leer. Die Einheit gilt für alle Messungen.</p><label class="fld">Tag<input type="date" name="d" value="${d}" max="${now()}" required></label>
+  ${Object.entries(BODY).map(([k, [a, b]]) => `<div class="fld"><label for="b-${k}">${M[k][0]}</label><div class="duo"><input id="b-${k}" type="number" inputmode="decimal" step="any" name="${k}" min="${a}" max="${b}" value="${o[k] ?? ''}">${UNIT[k] ? `<select name="u-${k}" aria-label="Einheit für ${M[k][0]}">${['kg', '%'].map(u => `<option ${u === unit(k) ? 'selected' : ''}>${u}</option>`).join('')}</select>` : `<span>${k === 'fat' ? '%' : 'kg'}</span>`}</div></div>`).join('')}
+  <p class="tell" role="status"></p><div class="act"><button class="fill">Speichern</button>${has(o) ? '<button type="button" data-a="bodydel">Messung löschen</button>' : ''}</div>${old.length ? `<section><h2>Ältere Messung ändern</h2><div class="chips wrap">${old.map(x => `<button type="button" data-a="body" data-v="${x}">${fmt(x)}</button>`).join('')}</div></section>` : ''}</form>`);
+}
+// Leere Felder werden als null gespeichert, damit das Löschen auch auf dem zweiten Gerät ankommt
+function saveBody(d, v, msg, units) {
+  const o = S.own.days[d] || {}, was = Object.fromEntries(Object.keys({ ...o, ...v }).map(k => [k, o[k] ?? null])), set = (x, u) => put(s => { s.own = { days: { ...s.own.days, [d]: x }, workouts: [], at: Date.now() }; if (u) { s.set.unit = u; s.set.u = Date.now(); } });
+  set({ ...o, ...v }, units); say(msg, () => set(was));
+}
 const themeSeg = () => `<fieldset class="seg"><legend>Aussehen</legend>${[['auto', 'Automatisch'], ['light', 'Hell'], ['dark', 'Dunkel']].map(([v, l]) => `<label><input type="radio" name="theme" value="${v}" ${(S.set.theme || 'auto') === v ? 'checked' : ''}><span>${l}</span></label>`).join('')}</fieldset>`;
 const looks = () => { const { c, a } = look(S.set); return `${themeSeg()}<fieldset class="seg dots"><legend>Tönung: <output>${TINTS[c]}</output></legend>${Object.entries(TINTS).map(([k, n]) => `<label><input type="radio" name="tint" value="${k}" ${k === c ? 'checked' : ''}><span data-tint="${k}"><b class="vh">${n}</b></span></label>`).join('')}</fieldset><label class="range"><b>Glas</b><input type="range" name="glass" min="0" max="100" value="${a}"><span aria-hidden="true"><i>Klar</i><i>Getönt</i></span></label>`; };
 function heute(c) {
@@ -137,6 +176,7 @@ function heute(c) {
   const state = busy || (S.google.at ? 'Fitbit ' + agoTxt(S.google.at) : S.apple.at ? 'Apple Health ' + agoTxt(S.apple.at) : '');
   return `<header class="top"><div><h1>Heute</h1><p>${dt(c.t).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}${state ? `<span class="state">${state}</span>` : ''}</p></div><div class="act">${S.set.client && !isDemo && !editing && !busy ? '<button class="ico" data-a="sync" aria-label="Fitbit aktualisieren"><svg viewBox="0 0 24 24"><path d="M19.5 12a7.500 7.500 0 1 1-2.200-5.300L19.500 9M19.500 4v5h-5"/></svg></button>' : ''}${editing ? '' : '<button data-a="edittiles">Anpassen</button>'}</div></header>
   ${editing ? '<p class="hint">Halte eine Kachel gedrückt und zieh sie an ihren Platz. Tippe sie an, um die Größe zu ändern.</p>' : ''}
+  ${editing ? '' : visitCard()}
   ${!has && !editing ? `<article class="hero"><h2>Fitbit verbinden</h2><p>Dann füllen sich die Kacheln mit Schlaf, Schritten und Puls.</p><div class="act"><button class="fill" data-a="go" data-v="mehr">Verbinden</button><button data-a="demo">Beispieldaten ansehen</button></div></article>` : ''}
   <div class="tiles ${editing ? 'edit' : ''}">${on.map((x, i) => { const [h, a, v] = face(x.k, x.s, c), n = TILES[x.k][0]; return `<article class="tile s-${x.s} t-${x.k}" style="order:${i}" data-k="${x.k}" data-s="${x.s}">${a && !editing ? `<button class="hit" data-a="${a}" ${v ? `data-v="${v}"` : ''} aria-label="${n} öffnen"></button>` : ''}<div class="in" ${editing ? 'inert' : ''}>${h}</div>${editing ? `<button class="hit" data-a="tile" data-v="${x.k}" aria-label="${n} anpassen, mit den Pfeiltasten verschieben"></button><button class="rm" data-a="hide" data-v="${x.k}" aria-label="${n} ausblenden"><svg viewBox="0 0 24 24"><path d="M6 12h12"/></svg></button>` : ''}</article>`; }).join('')}</div>
   ${editing ? `<section><h2>Ausgeblendet</h2>${off.length ? `<div class="chips wrap">${off.map(x => `<button data-a="show" data-v="${x.k}">+ ${TILES[x.k][0]}</button>`).join('')}</div>` : '<p>Alle Kacheln sind sichtbar.</p>'}</section><section>${looks()}<div class="act"><button data-a="resettiles">Startanordnung wiederherstellen</button></div></section><div class="done"><button class="fill" data-a="edittiles">Fertig</button></div>` : ''}`;
@@ -190,7 +230,7 @@ function training(c) {
   return `<header class="top"><h1>Training</h1><button class="fill" data-a="log">Eintragen</button></header><div class="two">
   <section><h2>Diese Woche</h2>${meter('k', 'Kraft', C.k, T.k)}${meter('z', 'Zone 2', C.z, T.z, ' min')}${meter('i', 'Intervalle', C.i, T.i)}${meter('f', 'Fußball', C.f, T.f)}</section>
   <section><h2>Wochenplan</h2><div class="days">${R.W.map(d => `<div class="${d === t ? 'now' : ''}"><b>${WD[wd(d)]} ${dt(d).getDate()}.</b><p>${L.filter(x => x.d === d).map(x => `<span class="chip">${esc(lab(x))}</span>`).join('')}${R.P[d].map(x => `<button class="chip pl" data-a="item" data-v="${esc(x.key)}">${esc(lab(x))}${x.at == null ? '' : `, ${oclock(x.at).slice(0, -4)}`}</button>`).join('') || (L.some(x => x.d === d) ? '' : '<span class="mut">frei</span>')}</p></div>`).join('')}</div><p class="mut">Gefüllt ist erledigt, umrandet ist geplant. Tippe Geplantes an, um es abzuhaken oder zu verschieben.</p><div class="act"><button data-a="week">Woche bauen</button>${R.moved ? '<button data-a="unmove">Änderungen dieser Woche zurücknehmen</button>' : ''}</div></section>
-  <section><h2>Dein Gym-Plan</h2>${S.set.gym.length ? `<ul class="prev">${gymPrev(S.set.gym)}</ul>` : '<p>Trag deinen Plan aus dem Gym ein. Dann weiß die App, welche Übungen dran sind.</p>'}<div class="act"><button data-a="gymplan">${S.set.gym.length ? 'Plan ändern' : 'Plan eintragen'}</button></div></section>
+  <section><h2>Dein Gym-Plan</h2>${S.set.gym.length ? `<ul class="prev">${gymPrev(S.set.gym)}</ul>` : '<p>Trag deinen Plan aus dem Gym ein. Dann weiß die App, welche Übungen dran sind.</p>'}<div class="act"><button data-a="gymplan">${S.set.gym.length ? 'Plan ändern' : 'Plan eintragen'}</button><button data-a="visit">Gym-Besuche erkennen</button></div></section>
   ${calSection(c)}
   <section>${chart({ title: 'Belastung pro Woche', x: ws.map(m => dt(m).getDate() + '.' + (dt(m).getMonth() + 1) + '.'), series: sum, fmt: v => de(v), tips: ws.map((m, i) => `Ab ${fmt(m)}: ` + (sum.filter(s => s.v[i]).map(s => `${s.name} ${de(s.v[i])}`).join(', ') || 'nichts eingetragen')), note: 'Minuten mal Anstrengung von 1 bis 10. Ein Spiel zählt deshalb mehr als ein Training und Zone 2 weniger.' })}</section>
   <section>${ex ? `<label class="fld">Übung<select data-c="ex">${exs.map(e => `<option ${e === ex ? 'selected' : ''}>${esc(e)}</option>`).join('')}</select></label>` + chart({ title: 'Kraftwert', type: 'line', x: ds.map(d => dt(d).getDate() + '.' + (dt(d).getMonth() + 1) + '.'), series: [{ c: 'var(--k)', v: ds.map(d => bs[ex][d]) }], fmt: v => de(v) + ' kg', tips: ds.map(d => `${fmt(d)}: ${de(bs[ex][d], 1)} kg`), note: 'Geschätztes Gewicht, das du genau einmal schaffst, berechnet aus deinem besten Satz.' }) : '<h2>Kraftwerte</h2><p>Trag beim Krafttraining Gewicht und Wiederholungen ein. Dann siehst du hier, wie du bei jeder Übung stärker wirst.</p>'}</section>
@@ -244,7 +284,8 @@ function verlauf(c) {
   return `<header class="top"><h1>Verlauf</h1></header><nav class="chips" aria-label="Messwert">${Object.keys(M).map(k => `<button data-a="metric" data-v="${k}" aria-pressed="${k === metric}">${M[k][0]}</button>`).join('')}</nav>
   <fieldset class="seg"><legend class="vh">Zeitraum</legend>${[[7, 'Woche'], [30, 'Monat'], [90, '3 Monate'], [364, 'Jahr']].map(([r, l]) => `<label><input type="radio" name="range" value="${r}" ${r === range ? 'checked' : ''}><span>${l}</span></label>`).join('')}</fieldset>
   <section class="wide">${chart({ title: n, type, x, tips, h: 230, goal: g, mins: metric === 'sleep', series: [{ c: 'var(--hi)', v }], fmt: full, note: INFO[metric] + (g ? ' Die gestrichelte Linie ist dein Ziel.' : '') })}</section>
-  ${have.length ? `<section class="wide"><dl class="sum"><div><dt>Schnitt pro Tag</dt><dd>${f(m)}</dd></div><div><dt>Niedrigster Wert</dt><dd>${f(Math.min(...have))}</dd></div><div><dt>Höchster Wert</dt><dd>${f(Math.max(...have))}</dd></div><div><dt>Zum Zeitraum davor</dt><dd>${prev == null ? 'noch offen' : (m >= prev ? '+' : '−') + f(Math.abs(m - prev))}</dd></div>${g ? `<div><dt>Ziel erreicht</dt><dd>${have.filter(q => q >= g).length} von ${have.length} Tagen</dd></div>` : ''}</dl></section>` : ''}`;
+  ${have.length ? `<section class="wide"><dl class="sum"><div><dt>${BODY[metric] ? 'Schnitt' : 'Schnitt pro Tag'}</dt><dd>${f(m)}</dd></div><div><dt>Niedrigster Wert</dt><dd>${f(Math.min(...have))}</dd></div><div><dt>Höchster Wert</dt><dd>${f(Math.max(...have))}</dd></div><div><dt>Zum Zeitraum davor</dt><dd>${prev == null ? 'noch offen' : (m >= prev ? '+' : '−') + f(Math.abs(m - prev))}</dd></div>${g ? `<div><dt>Ziel erreicht</dt><dd>${have.filter(q => q >= g).length} von ${have.length} Tagen</dd></div>` : ''}</dl></section>` : ''}
+  ${bodyBox(c)}`;
 }
 
 /* ---------- Mehr ---------- */
@@ -312,10 +353,15 @@ const A = {
   plstart: () => { tell(''); P.live = []; start(onPulse).catch(liveError); }, plsearch: () => { tell(''); P.live = []; search(onPulse).catch(liveError); },
   today, tile: tileSheet, edittiles: () => { editing = !editing; draw(); $('.tiles').classList.add('pop'); if (editing) scrollTo(0, 0); }, show: v => slide(() => setTile(T => { const i = T.findIndex(x => x.k === v), [x] = T.splice(i, 1); x.on = true; T.splice(T.findLastIndex(y => y.on) + 1, 0, x); })),
   hide: v => slide(() => setTile(T => T.find(x => x.k === v).on = false)), resettiles: () => { const old = S.set.tiles; slide(() => setS(s => { s.tiles = null; })); say('Startanordnung wiederhergestellt.', () => setS(s => { s.tiles = old; })); },
-  go: v => open(v), metric: v => { metric = v; view === 'verlauf' ? draw() : open('verlauf'); }, day: v => { sel = v; draw(); },
+  go: v => open(v), metric: v => { metric = v; if (BODY[v] && range < 90 && span(merged(S), v, now(), range).filter(x => x != null).length < 2) range = 90; view === 'verlauf' ? draw() : open('verlauf'); }, day: v => { sel = v; draw(); },
   sync: () => real() && loadGoogle(), demo: () => { stop(); S = demo(now()); isDemo = true; clearInterval(demoBeat); P.live = []; let b = 128; demoBeat = setInterval(() => { b += Math.round((Math.random() - .5) * 5 + (132 - b) * .08); onPulse.beat(b); }, 1000); view = 'heute'; draw(); scrollTo(0, 0); }, undemo: leaveDemo,
   done: v => { const x = find(v); if ($('#sheet').open) $('#sheet').close(); if (x) addLog({ t: x.t, min: x.min, foc: x.foc || null, d: x.d, note: x.cal ? x.name : '' }); },
   log: v => { const x = v && find(v); sheet(x ? { t: x.t, foc: x.foc, min: x.min, d: x.d, note: x.cal ? x.name : '', sets: [] } : { t: 'k', min: MIN.k, d: now(), sets: [] }); },
+  visit: visitSheet, body: v => bodySheet(v), bodydel: () => { const d = $('#bform').d.value; $('#sheet').close(); saveBody(d, Object.fromEntries(Object.keys(BODY).map(k => [k, null])), 'Messung gelöscht.'); },
+  vyes: () => { const v = visits(S)[0]; if (v) addLog({ ...visitLog(v), wid: v.ids[0] }); }, vsets: () => { const v = visits(S)[0]; if (v) sheet(visitLog(v)); },
+  vno: () => { const v = visits(S)[0]; if (!v) return; const set = n => put(s => { for (const i of v.ids) s.del[i] = n; }); set(Date.now()); say('Zählt nicht.', () => set(-Date.now())); },
+  vcheck: async () => { tell('Schaue nach …'); try { const l = await fetchVisits(); put(s => { s.visits = l; }); const v = l.sort((a, b) => a.at - b.at).at(-1); tell(v ? `Es klappt. Letzte Meldung: ${when(iso(new Date(v.at)))} um ${timeOf(v.at)}.` : 'Noch nichts angekommen. Prüf Adresse, Methode POST und Schlüssel. „body“ muss kleingeschrieben sein.'); } catch (e) { tell(e.status ? e.message : 'Keine Verbindung zu GitHub.'); } },
+  copy: (v, b) => navigator.clipboard.writeText(v === 'key' ? 'Bearer ' + link().token : v).then(() => { const t = b.textContent; if (t === 'Kopiert') return; b.textContent = 'Kopiert'; setTimeout(() => { b.textContent = t; }, 2000); }, () => tell('Kopieren ging nicht.')),
   item: itemSheet, week: weekSheet, gymplan: gymSheet,
   move: (v, b) => { const old = S.set.alt, d = b.dataset.d, m = mon(now()), name = lab(find(v)); $('#sheet').close(); setS(s => { s.alt = { ...Object.fromEntries(Object.entries(s.alt).filter(x => x[0].slice(0, 10) >= m)), [v]: d }; }); say(d ? `${name} ist jetzt am ${WL[wd(d)]}.` : `${name} fällt diesmal aus.`, () => setS(s => { s.alt = old; })); },
   unmove: () => { const old = S.set.alt; setS(s => { s.alt = {}; }); say('Die Woche ist wieder wie geplant.', () => setS(s => { s.alt = old; })); }, calwipe: () => { const old = S.cal, abo = S.set.abo, feed = u => { if (abo && !isDemo) saveFeed(u).catch(e => say(e.message)); }; put(s => { s.cal = { ev: [], at: Date.now() }; s.set.abo = ''; s.set.u = Date.now(); }); feed(''); say('Kalender entfernt.', () => { put(s => { s.cal = { ...old, at: Date.now() }; s.set.abo = abo; s.set.u = Date.now(); }); feed(abo); }); },
@@ -336,6 +382,7 @@ document.addEventListener('change', async e => {
   else if (t.name === 'zmin') { if (t.checkValidity() && t.value) setS(s => { s.zmin = +t.value; }); }
   else if (c === 'kind') { const old = S.set.kinds; if (t.closest('dialog')) $('#sheet').close(); setS(s => { s.kinds = { ...s.kinds, [t.dataset.v]: t.value }; }); say(`Gemerkt: ${KIND.find(k => k[0] === t.value)[1]}.`, () => setS(s => { s.kinds = old; })); }
   else if (c === 'cal' && f && real()) loadCal([...t.files]);
+  else if (t.form?.id === 'bform' && t.name === 'd') { if (t.value && t.checkValidity()) bodySheet(t.value); }
   else if (t.name === 'feel') setS(s => s.feel = { d: now(), v: +t.value });
   else if (t.name === 'range') { range = +t.value; draw(); }
   else if (c === 'ex') { exSel = t.value; draw(); }
@@ -357,6 +404,10 @@ document.addEventListener('submit', e => {
   if (f.id === 'pform') {
     const old = S.set, gym = readGym(g('gym'), old.gym), ids = gym.map(x => x.id); $('#sheet').close();
     setS(s => { s.gym = gym; s.week = Object.fromEntries(Object.entries(s.week).map(([d, l]) => [d, l.filter(k => k.length < 2 || ids.includes(k))])); }); say(gym.some(x => !Object.values(S.set.week).flat().includes(x.id)) ? 'Plan gespeichert. Leg jetzt unter „Woche bauen“ fest, wann du was machst.' : 'Plan gespeichert.');
+  }
+  if (f.id === 'bform') {
+    const day = g('d'), o = S.own.days[day] || {}, v = Object.fromEntries(Object.keys(BODY).filter(k => g(k) || o[k] != null).map(k => [k, g(k) ? +g(k) : null])); if (!Object.values(v).some(x => x != null)) return tell('Trag mindestens einen Wert ein.');
+    $('#sheet').close(); saveBody(day, v, 'Messung gespeichert.', Object.fromEntries(Object.keys(UNIT).map(k => [k, g('u-' + k)])));
   }
   if (f.id === 'lform') {
     const k = g('t') === 'k', sets = k ? [...f.querySelectorAll('.set')].map(r => Object.fromEntries([...r.querySelectorAll('input')].map(i => [i.name, i.name === 'ex' ? i.value.trim() : +i.value || 0]))).filter(s => s.ex && s.reps) : [];

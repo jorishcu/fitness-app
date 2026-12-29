@@ -2,7 +2,7 @@ import { DEF, N, add, ball, iso } from './plan.js';
 import { cleanCal, sport } from './calendar.js';
 
 const KEY = 'fit.v1';
-export const empty = () => ({ set: structuredClone(DEF), log: [], del: {}, seen: '', cal: { ev: [], at: null }, google: { days: {}, workouts: [], at: null }, apple: { days: {}, workouts: [], at: null } });
+export const empty = () => ({ set: structuredClone(DEF), log: [], del: {}, seen: '', visits: [], own: { days: {}, workouts: [], at: null }, cal: { ev: [], at: null }, google: { days: {}, workouts: [], at: null }, apple: { days: {}, workouts: [], at: null } });
 const isDay = s => /^\d{4}-\d\d-\d\d$/.test(s);
 
 // Einstellungen prüfen. Alles aus der alten Saison-Logik fällt dabei weg.
@@ -12,7 +12,7 @@ function cleanSet(raw) {
   if (!Array.isArray(s.gym)) s.gym = structuredClone(DEF.gym);
   s.gym = s.gym.filter(g => g?.id && g.n).map(g => ({ id: String(g.id), n: String(g.n), ex: (Array.isArray(g.ex) ? g.ex : []).filter(e => e?.ex).map(e => ({ ex: String(e.ex), n: n(e.n, 1, 20, 3), reps: n(e.reps, 1, 100, 10), ...(e.to > 0 && { to: +e.to }), ...(e.kg > 0 && { kg: +e.kg }) })) }));
   const w = obj(s.week), ok = c => ['z', 'i', 'f'].includes(c) || s.gym.some(g => g.id === c); s.week = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, (Array.isArray(w[d]) ? w[d] : []).filter(ok)]));
-  s.alt = Object.fromEntries(Object.entries(obj(s.alt)).filter(x => x[1] === '' || isDay(x[1]))); s.kinds = Object.fromEntries(Object.entries(obj(s.kinds)).filter(x => N[x[1]] || x[1] === '-')); s.zmin = n(s.zmin, 5, 300, DEF.zmin);
+  s.alt = Object.fromEntries(Object.entries(obj(s.alt)).filter(x => x[1] === '' || isDay(x[1]))); s.kinds = Object.fromEntries(Object.entries(obj(s.kinds)).filter(x => N[x[1]] || x[1] === '-')); s.zmin = n(s.zmin, 5, 300, DEF.zmin); s.unit = Object.fromEntries(Object.entries(obj(s.unit)).filter(x => ['kg', '%'].includes(x[1])));
   return s;
 }
 // Gilt für den Speicher und für importierte Sicherungen, die auch kaputt oder fremd sein können.
@@ -23,7 +23,8 @@ export function clean(raw) {
   return {
     set: cleanSet(raw?.set), cal: cleanCal(raw?.cal),
     log: (Array.isArray(raw?.log) ? raw.log : []).filter(x => x?.id && isDay(x.d) && N[x.t]).map(x => ({ ...x, min: +x.min || 0, sets: Array.isArray(x.sets) ? x.sets : [] })),
-    seen: String(raw?.seen || ''),
+    seen: String(raw?.seen || ''), own: src(raw?.own),
+    visits: (Array.isArray(raw?.visits) ? raw.visits : []).filter(v => v?.id && v.at > 0).map(v => ({ id: String(v.id), at: +v.at, ...(v.out && { out: 1 }) })),
     del: Object.fromEntries([...(Array.isArray(raw?.hidden) ? raw.hidden : []).map(id => [id, 1]), ...Object.entries(raw?.del || {}).filter(x => Number.isFinite(x[1]))]), google: src(raw?.google), apple: src(raw?.apple) };
 }
 export function load() {
@@ -31,19 +32,21 @@ export function load() {
   if (!s) return empty();
   try { return clean(JSON.parse(s)); } catch { localStorage.setItem(KEY + '.defekt', s); return empty(); }
 }
+export const KEEP = 14 * 864e5;
 export function prune(S) {
   // Der minutengenaue Schlafverlauf wird nur für die letzten zwei Wochen angezeigt.
   const old = add(iso(new Date()), -14);
   for (const s of [S.google, S.apple]) for (const d in s.days) if (d < old && s.days[d].sleep?.seg) delete s.days[d].sleep.seg;
-  S.cal.ev = S.cal.ev.filter(e => e.d >= add(old, -14));
+  S.cal.ev = S.cal.ev.filter(e => e.d >= add(old, -14)); S.visits = S.visits.filter(v => v.at > Date.now() - KEEP);
   return S;
 }
 export const save = S => localStorage.setItem(KEY, JSON.stringify(prune(S)));
 
-// Fitbit gewinnt, Apple füllt Lücken.
+// Selbst Eingetragenes gewinnt vor Fitbit, Apple füllt Lücken. null heißt: eigener Wert gelöscht.
 export function merged(S) {
   const o = {};
   for (const s of [S.apple, S.google]) for (const d in s.days) o[d] = { ...o[d], ...s.days[d] };
+  for (const d in S.own.days) for (const k in S.own.days[d]) if (S.own.days[d][k] != null) (o[d] ??= {})[k] = S.own.days[d][k];
   return o;
 }
 
@@ -65,8 +68,20 @@ export function sessions(S) {
   return [...S.log, ...auto];
 }
 
+// Gym-Besuche, die das iPhone gemeldet hat und zu denen noch keine Einheit eingetragen ist. Einer pro Tag, der neueste zuerst.
+export function visits(S) {
+  const L = sessions(S), o = {};
+  for (const v of S.visits) if (!(S.del[v.id] > 0)) (o[iso(new Date(v.at))] ??= []).push(v);
+  return Object.entries(o).filter(([d]) => !L.some(x => x.d === d && x.t === 'k')).map(([d, a]) => {
+    const at = Math.min(...a.filter(v => !v.out).map(v => v.at)), min = Math.round((Math.max(...a.filter(v => v.out && v.at > at).map(v => v.at)) - at) / 6e4);
+    return { d, at, min: min >= 10 && min <= 300 ? min : null, ids: a.map(v => v.id) };
+  }).filter(v => Number.isFinite(v.at)).sort((a, b) => b.at - a.at);
+}
+
 export const val = (day, k) => { const v = k === 'sleep' ? day?.sleep?.asleep : day?.[k]; return Number.isFinite(v) ? v : null; };
 export const span = (days, k, end, n) => Array.from({ length: n }, (_, i) => val(days[add(end, i - n + 1)], k));
+// Alle Messungen eines Werts, der nur alle paar Wochen kommt
+export const hist = (days, k) => Object.keys(days).sort().map(d => [d, val(days[d], k)]).filter(x => x[1] != null);
 export const mean = a => { const b = a.filter(v => v != null); return b.length ? b.reduce((x, y) => x + y, 0) / b.length : null; };
 
 // Faustregel: heutige Werte gegen den eigenen Schnitt. v: 1 = hart geht, .5 = locker, 0 = Pause, null = zu wenig Daten.

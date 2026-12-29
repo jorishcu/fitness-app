@@ -1,5 +1,5 @@
 // Abgleich zwischen Geräten über ein eigenes, privates GitHub-Repository. Dort legt auch der Kurzbefehl die Apple-Health-Werte ab.
-import { clean, prune } from './data.js';
+import { clean, prune, KEEP } from './data.js';
 import { mergeCal, readCal, readIcs } from './calendar.js';
 import { iso } from './plan.js';
 
@@ -25,17 +25,26 @@ export async function saveFeed(url) {
   const old = await gh(c, '/contents/kalender.url').catch(miss);
   await gh(c, '/contents/kalender.url', { body: { message: 'Kalender-Abo', content: b64(url + '\n'), ...(old && { sha: old.sha }) } });
 }
+// Gym-Ankunft: Der Kurzbefehl schreibt nur das Wort „Gym“ als Kommentar an einen Stand im Daten-Repository. Die Uhrzeit setzt GitHub.
+export async function visitUrl() {
+  const c = link(), [h] = await gh(c, '/commits?per_page=1');
+  return `https://api.github.com/repos/${c.repo}/commits/${h.sha}/comments`;
+}
+export async function fetchVisits(c = link()) {
+  const all = []; for (let p = 1, n = 100; n === 100; p++) { const l = await gh(c, `/comments?per_page=100&page=${p}`); n = l.length; all.push(...l); }
+  return all.filter(x => /^\s*gym/i.test(x.body)).map(x => ({ id: 'gh' + x.id, at: Date.parse(x.created_at), ...(/ende|verlass/i.test(x.body) && { out: 1 }) })).filter(v => v.at > Date.now() - KEEP);
+}
 // Bei jedem Eintrag gewinnt die neuere Fassung. del: Zeitpunkt des Löschens, negativ heißt wiederhergestellt.
 export function merge(a, b) {
   const del = { ...a.del }, log = new Map(), u = x => x.u || 0;
   for (const k in b.del) if (Math.abs(b.del[k]) > Math.abs(del[k] || 0)) del[k] = b.del[k];
   for (const x of [...a.log, ...b.log]) if (!log.has(x.id) || u(x) > u(log.get(x.id))) log.set(x.id, x);
   const src = (p, q) => { const [o, n] = (q.at || 0) > (p.at || 0) ? [p, q] : [q, p], days = { ...o.days }; for (const d in n.days) days[d] = { ...days[d], ...n.days[d] }; return { days, workouts: [...new Map([...o.workouts, ...n.workouts].map(w => [w.id, w])).values()], at: n.at }; };
-  return { set: u(b.set) > u(a.set) ? b.set : a.set, log: [...log.values()].filter(x => !(del[x.id] > 0 && del[x.id] >= u(x))), del, seen: a.seen > b.seen ? a.seen : b.seen, cal: (b.cal.at || 0) > (a.cal.at || 0) ? b.cal : a.cal, google: src(a.google, b.google), apple: src(a.apple, b.apple) };
+  return { set: u(b.set) > u(a.set) ? b.set : a.set, log: [...log.values()].filter(x => !(del[x.id] > 0 && del[x.id] >= u(x))), del, seen: a.seen > b.seen ? a.seen : b.seen, cal: (b.cal.at || 0) > (a.cal.at || 0) ? b.cal : a.cal, google: src(a.google, b.google), apple: src(a.apple, b.apple), own: src(a.own, b.own), visits: [...new Map([...a.visits, ...b.visits].map(v => [v.id, v])).values()] };
 }
 // Feste Reihenfolge, sonst sähen gleiche Stände verschieden aus und die Geräte würden endlos hin und her schreiben.
 const sorted = v => Array.isArray(v) ? v.map(sorted) : v && typeof v === 'object' ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sorted(v[k])])) : v;
-export const canon = S => { const by = (a, b) => a.id < b.id ? -1 : 1, w = s => ({ ...s, workouts: [...s.workouts].sort(by) }); return JSON.stringify(sorted({ ...S, log: [...S.log].sort(by), cal: { ...S.cal, ev: [...S.cal.ev].sort(by) }, google: w(S.google), apple: w(S.apple) })); };
+export const canon = S => { const by = (a, b) => a.id < b.id ? -1 : 1, w = s => ({ ...s, workouts: [...s.workouts].sort(by) }); return JSON.stringify(sorted({ ...S, log: [...S.log].sort(by), cal: { ...S.cal, ev: [...S.cal.ev].sort(by) }, google: w(S.google), apple: w(S.apple), visits: [...S.visits].sort(by) })); };
 const b64 = s => { const b = new TextEncoder().encode(s); let o = ''; for (let i = 0; i < b.length; i += 32768) o += String.fromCharCode(...b.subarray(i, i + 32768)); return btoa(o); };
 
 const KEYS = { schritte: 'steps', strecke: 'km', energie: 'kcal', ruhepuls: 'rhr', gewicht: 'weight' }, MON = ['jan', 'feb', 'mär', 'apr', 'mai', 'jun', 'jul', 'aug', 'sep', 'okt', 'nov', 'dez'];
@@ -68,6 +77,8 @@ export async function cloudSync(S, again = true) {
       let cal = null; try { cal = readCal(txt, iso(new Date())); } catch (e) { console.warn('Kalender', e); } if (cal) { M.cal = mergeCal(M.cal, cal); M.seen = n; continue; }
       const days = readShortcut(txt); for (const d in days) M.apple.days[d] = { ...M.apple.days[d], ...days[d] }; if (Object.keys(days).length) M.apple.at = Date.now(); M.seen = n; }
   }
+  // Fehlt hier etwas, bleibt der alte Stand. Der übrige Abgleich soll daran nicht hängen.
+  M.visits = await fetchVisits(c).catch(() => M.visits);
   if (!M.set.abo && M.cal.abo) { const { abo, err, ...k } = M.cal; M.cal = { ...k, ev: k.ev.filter(e => e.c !== 'Abo'), at: Date.now() }; }
   if (M.set.abo && root.some(f => f.name === 'kalender' && f.type === 'dir')) {
     const l = await list('/contents/kalender'), f = l.find(x => x.name === 'abo.ics'), err = l.some(x => x.name === 'fehler.txt');

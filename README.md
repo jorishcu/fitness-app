@@ -22,6 +22,7 @@ Im Browser des jeweiligen Geräts. Wer den Abgleich einschaltet, speichert zusä
 - `js/google.js`: Fitbit-Daten aus der Google Health API
 - `js/apple.js`: liest den Export aus Apple Health
 - `js/cloud.js`: Abgleich zwischen Geräten, Werte aus dem iPhone-Kurzbefehl
+  - Gym-Besuche: Der Kurzbefehl schreibt „Gym“ (oder „Gym Ende“) als Commit-Kommentar ins private Daten-Repository. Die Uhrzeit kommt von GitHub, die App liest die letzten 14 Tage und fragt nach.
 - `js/glass.js`: schwebende Glas-Leiste, Wischen zwischen den Bereichen, Tönung und Dichte des Glases
 - `js/calendar.js`: Kalender-Dateien (.ics) und Kurzbefehl lesen, erkennen, was Sport ist
 - `js/pulse.js`: Live-Puls per Bluetooth. Auf iPhone und iPad braucht Safari dafür die kostenlose Erweiterung [beacio](https://apps.apple.com/app/id6761301368)
