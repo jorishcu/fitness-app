@@ -19,7 +19,7 @@ function cleanSet(raw) {
 export function clean(raw) {
   const e = empty(), src = s => ({
     days: Object.fromEntries(Object.entries(s?.days || {}).filter(([d, v]) => isDay(d) && v && typeof v === 'object')),
-    workouts: (Array.isArray(s?.workouts) ? s.workouts : []).filter(w => w && isDay(w.d) && w.id), at: +s?.at || null });
+    workouts: (Array.isArray(s?.workouts) ? s.workouts : []).filter(w => w && isDay(w.d) && w.id), at: +s?.at || null, ...(s?.gone && typeof s.gone === 'object' && { gone: Object.fromEntries(Object.entries(s.gone).filter(x => Number.isFinite(x[1]))) }) });
   return {
     set: cleanSet(raw?.set), cal: cleanCal(raw?.cal),
     log: (Array.isArray(raw?.log) ? raw.log : []).filter(x => x?.id && isDay(x.d) && N[x.t]).map(x => ({ ...x, min: +x.min || 0, sets: Array.isArray(x.sets) ? x.sets : [] })),
@@ -37,6 +37,7 @@ export function prune(S) {
   // Der minutengenaue Schlafverlauf wird nur für die letzten zwei Wochen angezeigt.
   const old = add(iso(new Date()), -14);
   for (const s of [S.google, S.apple]) for (const d in s.days) if (d < old && s.days[d].sleep?.seg) delete s.days[d].sleep.seg;
+  if (S.google.gone) for (const k in S.google.gone) if (Math.abs(S.google.gone[k]) < Date.now() - 120 * 864e5) delete S.google.gone[k];
   S.cal.ev = S.cal.ev.filter(e => e.d >= add(old, -14)); S.visits = S.visits.filter(v => v.at > Date.now() - KEEP);
   return S;
 }
@@ -58,13 +59,21 @@ export function kindOf(w, set, cal = []) {
   // Ob es ein Spiel oder ein Training war, weiß nur der Kalender.
   return t === 'f' ? cal.find(e => e.d === w.d && ball(e.t))?.t || 'f' : t;
 }
+// Google ist die Quelle: Was dort im geladenen Zeitraum fehlt, hat man gelöscht. gone merkt sich das (negativ: wieder da), damit es von keinem anderen Gerät zurückkommt.
+export function takeWorkouts(G, list, from, to) {
+  const ids = new Set(list.map(w => w.id)), gone = { ...G.gone }, t = Date.now();
+  for (const w of G.workouts) if (w.d >= from && w.d <= to && !ids.has(w.id)) gone[w.id] = t;
+  for (const id of ids) if (gone[id] > 0) gone[id] = -t;
+  return { ...G, gone, workouts: [...G.workouts.filter(w => !ids.has(w.id) && !(gone[w.id] > 0)), ...list] };
+}
 // Eigene Einträge plus aufgezeichnete Workouts, ohne Doppelte.
 export function sessions(S) {
   const cal = sport(S), one = t => ball(t) ? 'f' : t, used = new Set([...Object.keys(S.del).filter(k => S.del[k] > 0), ...S.log.map(x => x.wid).filter(Boolean)]);
   const near = (a, b) => Math.abs(a.start - b.start) < 10 * 6e4;
   const rec = [...S.google.workouts.map(w => ({ ...w, from: 'Fitbit' })), ...S.apple.workouts.filter(a => !S.google.workouts.some(g => near(a, g))).map(w => ({ ...w, from: 'Apple' }))];
   const auto = rec.filter(w => !used.has(w.id)).map(w => ({ id: w.id, d: w.d, t: kindOf(w, S.set, cal), min: w.min, hr: w.hr, kcal: w.kcal, foc: null, sets: [], from: w.from }))
-    .filter(x => x.t && x.min >= 10 && !S.log.some(y => y.d === x.d && one(y.t) === one(x.t)));
+    // Kurze Bewegung hält Fitbit gern für Krafttraining, deshalb zählt das erst ab 20 Minuten
+    .filter(x => x.t && x.min >= (x.t === 'k' ? 20 : 10) && !S.log.some(y => y.d === x.d && one(y.t) === one(x.t)));
   return [...S.log, ...auto];
 }
 

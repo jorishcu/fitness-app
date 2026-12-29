@@ -10,7 +10,7 @@ Persönliche Web-App für Training, Schlaf, Schritte und Erholung. Läuft auf Ha
 | Training | Eigener Gym-Plan, selbst gebaute Woche, Kalender mit Erkennung von Training, Spiel und Turnier, Kraftwerte, Belastung pro Woche |
 | Schlaf | Letzte Nacht mit Phasen, 14 Nächte, Schlafzeiten |
 | Verlauf | Jeder Messwert über Woche, Monat, 3 Monate oder Jahr |
-| Mehr | Aussehen, Fitbit und Apple Health verbinden, Ziele, Sicherung |
+| Mehr | Übersicht mit Unterseiten: Aussehen, Ziele, Fitbit, Abgleich, Kalender, Gym-Besuche, Apple Health, Daten |
 
 ## Wo die Daten liegen
 
