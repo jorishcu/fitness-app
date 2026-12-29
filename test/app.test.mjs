@@ -3,20 +3,60 @@ process.env.TZ = 'Europe/Berlin';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-const { plan, DEF, add } = await import('../js/plan.js');
+const { plan, why, readGym, gymText, DEF, add } = await import('../js/plan.js');
+const { kind, readIcs, readCal, mergeCal } = await import('../js/calendar.js');
 if (!globalThis.document) globalThis.document = {};
 const { sessions, readiness, clean, merged } = await import('../js/data.js');
 const { readApple } = await import('../js/apple.js');
 const g = await import('../js/google.js');
 
-test('Plan: volle Winterwoche, kein Kraft nach „Kein Gym“', () => {
-  const R = plan('2026-12-21', DEF, [], 1), all = Object.values(R.P).flat();
-  assert.equal(all.filter(x => x.t === 'k').length, 4); assert.equal(all.filter(x => x.t === 'i').length, 1);
-  assert.ok(!plan('2026-12-21', { ...DEF, off: { '2026-12-21': 1 } }, [], 1).P['2026-12-21'].some(x => x.t === 'k'));
+const wk = (o = {}) => ({ ...structuredClone(DEF), week: { 0: [], 1: ['g1', 'z'], 2: ['f'], 3: ['g2'], 4: [], 5: ['g1'], 6: [] }, ...o }), names = R => Object.fromEntries(Object.entries(R.P).filter(x => x[1].length).map(([d, l]) => [d.slice(8), l.map(x => x.foc || x.t).join()]));
+test('Woche: eigener Plan, Kalender geht vor, Verschieben und Auslassen', () => {
+  const cal = [{ id: 'a', d: '2026-12-29', s: 1110, min: 90, n: 'Training', t: 'f' }, { id: 'b', d: '2027-01-02', s: 600, min: 120, n: 'Cup', t: 't' }, { id: 'c', d: '2026-12-30', s: 900, min: 60, n: 'Gym', t: 'k' }];
+  const R = plan('2026-12-28', wk(), [], cal); assert.deepEqual(names(R), { 28: 'Unterkörper,z', 29: 'f', 30: 'Oberkörper', '01': 'Unterkörper', '02': 't' });
+  assert.equal(R.P['2026-12-29'].length, 1); assert.equal(R.P['2026-12-30'][0].at, 900); assert.deepEqual(R.t, { k: 3, i: 0, f: 2, z: 45 });
+  const V = plan('2026-12-28', wk({ alt: { '2026-12-28|g1': '2026-12-31', '2026-12-28|z': '' } }), [], []); assert.deepEqual(names(V), { 29: 'f', 30: 'Oberkörper', 31: 'Unterkörper', '01': 'Unterkörper' }); assert.equal(V.t.z, 0);
 });
-test('Plan: in der Saison Dienstag und Donnerstag Training, Sonntag Spiel', () => {
-  const { P } = plan('2027-03-01', DEF, [], 1);
-  assert.equal(P['2027-03-02'][0].t, 'f'); assert.equal(P['2027-03-04'][0].t, 'f'); assert.equal(P['2027-03-07'][0].t, 's');
+test('Woche: Erledigtes verschwindet, nachgeholtes auch, Verpasstes staut sich nicht', () => {
+  const x = (d, t, foc = null, min = 60) => ({ id: d + t, d, t, foc, min, sets: [] });
+  const R = plan('2026-12-30', wk(), [x('2026-12-28', 'z'), x('2026-12-29', 'k', 'Unterkörper')], []); assert.deepEqual(names(R), { 30: 'Oberkörper', '01': 'Unterkörper' }); assert.deepEqual([R.c.k, R.t.k, R.c.z, R.t.z], [1, 3, 60, 60]);
+  assert.deepEqual(names(plan('2026-12-30', wk(), [], [])), { 30: 'Oberkörper', '01': 'Unterkörper' });
+});
+test('Hinweise: vor einem Spiel keine schweren Beine', () => {
+  const cal = [{ id: 'b', d: '2026-12-29', s: 600, min: 90, n: 'Spiel', t: 's' }], S = wk(), t = '2026-12-28', w = why(t, S, [], cal, 1, plan(t, S, [], cal), 'du'); assert.match(w[0], /^Morgen ist Spiel\. Lass schwere Beinübungen/);
+});
+test('Gym-Plan aus Text: Schreibweisen, Überschriften, Umbenennen behält den Platz', () => {
+  const g = readGym('Push:\n1. Bankdrücken 4x8-10 62,5 kg\n- Dips 3 Sätze à 12 Wdh.\n4 × 6 Schulterdrücken\nPlank\n\nBeine\nKniebeuge 5x5 @ 100kg\nBeinpresse 45° 3x12', DEF.gym);
+  assert.deepEqual(g.map(x => [x.id, x.n]), [['g1', 'Push'], ['g2', 'Beine']]);
+  assert.deepEqual(g[0].ex, [{ ex: 'Bankdrücken', n: 4, reps: 8, to: 10, kg: 62.5 }, { ex: 'Dips', n: 3, reps: 12 }, { ex: 'Schulterdrücken', n: 4, reps: 6 }, { ex: 'Plank', n: 3, reps: 10 }]);
+  assert.deepEqual(g[1].ex, [{ ex: 'Kniebeuge', n: 5, reps: 5, kg: 100 }, { ex: 'Beinpresse 45°', n: 3, reps: 12 }]);
+  assert.deepEqual(readGym(gymText(g), g), g);
+});
+test('Kalender: erkennt, was Sport ist und was nicht', () => {
+  const is = { f: ['Training', 'Mannschaftstraining 1. Herren', 'Abschlusstraining', 'Training und Besprechung', 'Fußball', 'Training am Abend'], s: ['Spiel', 'Testspiel gegen SV Muster', 'Heimspiel vs. TSV (Treffpunkt 13:00)', 'FC Muster - SV Beispiel', 'Pokalspiel', 'Spieltag 12'], t: ['Hallenturnier', 'Sparkassen Cup', 'Turnier mit Mannschaftsessen'],
+    k: ['Gym', 'Krafttraining', 'Push Day', 'Fitnessstudio', 'Oberkörper'], z: ['Joggen', 'Lauftraining'], i: ['HIIT'], '-': ['Mannschaftsbesprechung', 'Besprechung vor dem Spiel', 'Spielersitzung', 'Trainingsbesprechung', 'Training abgesagt', 'Spieleabend', 'Zahnarzt', 'Bayern Spiel schauen', 'Videoanalyse', 'Mathe Klausur', 'constructor', 'Beispiel', 'Mannschaftsabend'] };
+  for (const [t, l] of Object.entries(is)) for (const n of l) assert.equal(kind(n, { gym: DEF.gym, kinds: {} }), t, n);
+  assert.equal(kind('Quali 14.2.', { kinds: { quali: 's' } }), 's');
+});
+const ics = (...e) => 'BEGIN:VCALENDAR\r\nX-WR-CALNAME:Team\r\nBEGIN:VTIMEZONE\r\nBEGIN:DAYLIGHT\r\nDTSTART:19810329T020000\r\nRRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU\r\nEND:DAYLIGHT\r\nEND:VTIMEZONE\r\n' + e.map(x => 'BEGIN:VEVENT\r\n' + x.join('\r\n') + '\r\nEND:VEVENT\r\n').join('') + 'END:VCALENDAR';
+test('Kalender-Datei: Serien, Ausnahmen, Zeitzonen, Absagen, ganze Tage', () => {
+  const r = readIcs(ics(['UID:1', 'SUMMARY:Trai', ' ning\\, Platz 2', 'DTSTART;TZID=Europe/Berlin:20261201T183000', 'DTEND;TZID=Europe/Berlin:20261201T200000', 'RRULE:FREQ=WEEKLY;BYDAY=TU,TH;UNTIL=20270115T225959Z', 'EXDATE;TZID=Europe/Berlin:20261231T183000', 'BEGIN:VALARM', 'SUMMARY:Alarm', 'END:VALARM'],
+    ['UID:1', 'SUMMARY:Training verlegt', 'RECURRENCE-ID;TZID=Europe/Berlin:20270105T183000', 'DTSTART;TZID=Europe/Berlin:20270106T190000', 'DURATION:PT1H30M'], ['UID:2', 'SUMMARY:Spiel', 'DTSTART:20270110T130000Z', 'DTEND:20270110T150000Z'], ['UID:3', 'SUMMARY:Spiel', 'STATUS:CANCELLED', 'DTSTART:20270111T130000Z'],
+    ['UID:4', 'SUMMARY:Trainingslager', 'DTSTART;VALUE=DATE:20270120', 'DTEND;VALUE=DATE:20270123'], ['UID:5', 'SUMMARY:Alle zwei Wochen', 'DTSTART:20261228T100000', 'RRULE:FREQ=WEEKLY;INTERVAL=2;COUNT=3'], ['UID:6', 'SUMMARY:Erster Montag', 'DTSTART:20270104T100000', 'RRULE:FREQ=MONTHLY;BYDAY=1MO;COUNT=2']), '2026-12-28', 'team.ics');
+  const on = n => r.ev.filter(e => e.n === n).map(e => e.d.slice(5)); assert.equal(r.c, 'Team');
+  assert.deepEqual(on('Training, Platz 2').filter(d => d > '12-28' || d < '06'), ['12-29', '01-07', '01-12', '01-14']); assert.deepEqual(r.ev.find(e => e.n === 'Training verlegt'), { ...r.ev.find(e => e.n === 'Training verlegt'), d: '2027-01-06', s: 1140, m: 90 });
+  assert.deepEqual(r.ev.filter(e => e.n === 'Spiel').map(e => [e.d, e.s, e.m]), [['2027-01-10', 840, 120]]); assert.deepEqual(on('Trainingslager'), ['01-20', '01-21', '01-22']); assert.deepEqual(on('Alle zwei Wochen'), ['12-28', '01-11', '01-25']); assert.deepEqual(on('Erster Montag'), ['01-04', '02-01']);
+  assert.equal(readCal('hallo', '2026-12-28'), null); const m = mergeCal(mergeCal({ ev: [], at: null }, r), r); assert.equal(m.ev.length, r.ev.length);
+});
+test('Kurzbefehl: Kalender als Text', () => {
+  const r = readCal('Kalender\n2027-01-05T18:30:00+01:00\n2027-01-09T00:00:00+01:00\nEnde\n2027-01-05T20:00:00+01:00\n2027-01-10T00:00:00+01:00\nTitel\nTraining\nTurnier in Köln\n', '2026-12-28');
+  assert.deepEqual(r.ev.map(e => [e.d, e.s, e.m, e.n]), [['2027-01-05', 1110, 90, 'Training'], ['2027-01-09', null, 1440, 'Turnier in Köln']]);
+  assert.throws(() => readCal('Kalender\n2027-01-05T18:30:00+01:00\nEnde\nTitel\nTraining\nSpiel', '2026-12-28'), /verschiedener Anzahl/);
+});
+test('Alte Daten: Saison fällt weg, Einträge bleiben, Fitbit-Fußball wird mit Kalender zum Spiel', () => {
+  const S = clean({ set: { fb: '2027-01-25', sp: '2027-02-15', days: [2, 4], match: 0, t: [{ k: 4 }], off: {}, hf: 201, gym: 'x', week: { 1: ['g1', 'weg'] } }, log: [{ id: '1', d: '2026-12-20', t: 'k', min: 70, foc: 'Oberkörper' }], google: { days: {}, workouts: [{ id: 'g1', d: '2026-12-19', start: 1, type: 'SOCCER', min: 90 }] } });
+  assert.deepEqual(['fb', 'sp', 'days', 'match', 't', 'off'].filter(k => k in S.set), []); assert.equal(S.set.hf, 201); assert.deepEqual(S.set.week[1], ['g1']); assert.equal(S.set.gym.length, 2); assert.equal(sessions(S)[0].foc, 'Oberkörper'); assert.equal(sessions(S)[1].t, 'f');
+  S.cal.ev = [{ id: 'a', d: '2026-12-19', s: 600, m: 120, n: 'Testspiel', c: '' }]; assert.equal(sessions(S)[1].t, 's');
 });
 test('Apple-Export: Schritte nicht doppelt, Nickerchen ersetzt Nacht nicht', async () => {
   const f = new File([readFileSync(new URL('./Export.zip', import.meta.url))], 'Export.zip'), { days, workouts } = await readApple(f), d = days['2026-12-20'];
@@ -98,4 +138,28 @@ test('Live-Puls: gemerktes Armband braucht keine Suche, verbindet nach Abbruch n
 test('Aussehen: kaputte oder fehlende Werte fallen auf klares Glas zurück', async () => {
   const { look } = await import('../js/glass.js');
   assert.deepEqual([look({}), look({ tint: 'constructor', glass: 500 }), look({ tint: 'eis', glass: 0 })], [{ c: 'klar', a: 30 }, { c: 'klar', a: 30 }, { c: 'eis', a: 0 }]);
+});
+test('Abgleich: Kalender aus dem Kurzbefehl landet in der App, ein kaputter hält nichts auf', async () => {
+  const { cloudSync } = await import('../js/cloud.js'), { empty } = await import('../js/data.js'), { iso } = await import('../js/plan.js'), d = add(iso(new Date()), 3), put = [];
+  const files = { '2026-12-28-080000.txt': 'Kalender\nquatsch\nEnde\nquatsch\nTitel\nTraining', '2026-12-28-090000.txt': `Kalender\n${d}T18:30:00+01:00\n${d}T19:00:00+01:00\nEnde\n${d}T20:00:00+01:00\n${d}T20:00:00+01:00\nTitel\nTraining\nMannschaftsbesprechung`, '2026-12-28-100000.txt': 'Schritte\n2026-12-27\n8123' };
+  globalThis.localStorage = { getItem: () => JSON.stringify({ repo: 'a/b', token: 'x' }) };
+  globalThis.fetch = async (u, o) => { const p = u.split('/contents')[1]; if (o.method === 'PUT') { put.push(p); return { ok: true, json: async () => ({}) }; } const v = p === '/' ? [{ name: 'apple', type: 'dir' }] : p === '/apple' ? Object.keys(files).map(name => ({ name })) : files[p.slice(7)]; return { ok: true, json: async () => v, text: async () => v }; };
+  const M = await cloudSync(empty()); assert.deepEqual(M.cal.ev.map(e => [e.d, e.n]), [[d, 'Training'], [d, 'Mannschaftsbesprechung']]); assert.equal(M.apple.days['2026-12-27'].steps, 8123); assert.equal(M.seen, '2026-12-28-100000.txt'); assert.equal(put.length, 1);
+});
+test('Abo-Link: wird abgelegt, gelesen, bei Änderung ersetzt, Fehler gemeldet, Beenden räumt auf', async () => {
+  const { cloudSync, saveFeed } = await import('../js/cloud.js'), { empty } = await import('../js/data.js'), { iso } = await import('../js/plan.js'), d = add(iso(new Date()), 2).replaceAll('-', '');
+  const repo = {}, sha = v => 'h' + v.length + v.slice(-60), dec = s => new TextDecoder().decode(Uint8Array.from(atob(s), c => c.charCodeAt(0))); let reads = 0;
+  globalThis.localStorage = { getItem: () => JSON.stringify({ repo: 'a/b', token: 'x' }) };
+  globalThis.fetch = async (u, o) => {
+    const p = u.split('/contents/')[1], ok = v => ({ ok: true, json: async () => v, text: async () => v }); if (o.method === 'PUT') { const b = JSON.parse(o.body); if ((repo[p] != null) !== !!b.sha) return { ok: false, status: 422 }; repo[p] = dec(b.content); return ok({}); }
+    if (repo[p] != null) { if (p.endsWith('.ics')) reads++; return o.headers.Accept.includes('raw') ? ok(repo[p]) : ok({ sha: sha(repo[p]) }); }
+    const pre = p ? p + '/' : '', l = Object.keys(repo).filter(k => k.startsWith(pre)).map(k => k.slice(pre.length)); return l.length || !p ? ok([...new Set(l.map(x => x.split('/')[0]))].map(n => ({ name: n, type: l.includes(n) ? 'file' : 'dir', sha: repo[pre + n] && sha(repo[pre + n]) }))) : { ok: false, status: 404 };
+  };
+  await assert.rejects(saveFeed('webcal://x.de/a'), /fehlt noch/); repo['.github/workflows/kalender.yml'] = 'x';
+  await saveFeed('webcal://x.de/a'); await saveFeed('webcal://x.de/b'); assert.equal(repo['kalender.url'], 'webcal://x.de/b\n');
+  let S = empty(); S.set.abo = 'webcal://x.de/b'; S.set.u = 1; S.cal = { ev: [{ id: 'q', d: iso(new Date()), s: 600, m: 60, n: 'Datei', c: 'Datei' }], at: 1 };
+  repo['kalender/abo.ics'] = ics(['UID:1', 'SUMMARY:Training', `DTSTART:${d}T183000`]); S = await cloudSync(S); assert.deepEqual(S.cal.ev.map(e => e.n).sort(), ['Datei', 'Training']);
+  S = await cloudSync(S); assert.equal(reads, 1); repo['kalender/abo.ics'] = ics(['UID:1', 'SUMMARY:Spiel', `DTSTART:${d}T183000`]); S = await cloudSync(S); assert.deepEqual(S.cal.ev.map(e => e.n).sort(), ['Datei', 'Spiel']);
+  repo['kalender/fehler.txt'] = 'x'; S = await cloudSync(S); assert.equal(S.cal.err, true); assert.equal(S.cal.ev.length, 2); delete repo['kalender/fehler.txt']; S = await cloudSync(S); assert.equal(S.cal.err, undefined);
+  S.set.abo = ''; S.set.u = 2; S = await cloudSync(S); assert.deepEqual(S.cal.ev.map(e => e.n), ['Datei']); assert.equal(S.cal.abo, undefined);
 });

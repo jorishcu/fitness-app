@@ -18,7 +18,7 @@ const W = Object.keys(SIZES);
 // Name, erlaubte Größen, Startgröße, Startfarbe, anfangs sichtbar (2: auch wenn man schon eine eigene Anordnung hat)
 export const TILES = {
   puls: ['Puls', W, 'breit', 'rosa', 2], training: ['Training heute', ['klein', 'breit', 'gross'], 'breit', 'orange', 1], sleep: ['Schlaf', W, 'klein', 'lila', 1], steps: ['Schritte', W, 'klein', 'limette', 1], rhr: ['Ruhepuls', W, 'breit', 'schwarz', 1],
-  feel: ['Tagesform', ['flach', 'breit'], 'breit', 'hell', 1], load: ['Belastung und Erholung', ['gross'], 'gross', 'hell', 1], hrv: ['HRV', W, 'klein', 'blau', 1], weight: ['Gewicht', W, 'klein', 'mint', 1], kraft: ['Kraftwert', W, 'breit', 'lila', 1], ball: ['Fußball', ['klein', 'flach'], 'flach', 'gelb', 1],
+  feel: ['Tagesform', ['flach', 'breit'], 'breit', 'hell', 1], load: ['Belastung und Erholung', ['gross'], 'gross', 'hell', 1], hrv: ['HRV', W, 'klein', 'blau', 1], weight: ['Gewicht', W, 'klein', 'mint', 1], kraft: ['Kraftwert', W, 'breit', 'lila', 1],
   azm: ['Aktivzonen', W, 'klein', 'orange', 0], kcal: ['Aktive Kalorien', W, 'klein', 'gelb', 0], km: ['Strecke', W, 'klein', 'limette', 0], vo2: ['VO2max', W, 'klein', 'rosa', 0], spo2: ['Sauerstoff', W, 'klein', 'blau', 0], resp: ['Atemfrequenz', W, 'klein', 'mint', 0] };
 
 // Gespeicherte Anordnung prüfen und um Kacheln ergänzen, die später dazugekommen sind.
