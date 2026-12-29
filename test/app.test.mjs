@@ -163,3 +163,34 @@ test('Abo-Link: wird abgelegt, gelesen, bei Änderung ersetzt, Fehler gemeldet, 
   repo['kalender/fehler.txt'] = 'x'; S = await cloudSync(S); assert.equal(S.cal.err, true); assert.equal(S.cal.ev.length, 2); delete repo['kalender/fehler.txt']; S = await cloudSync(S); assert.equal(S.cal.err, undefined);
   S.set.abo = ''; S.set.u = 2; S = await cloudSync(S); assert.deepEqual(S.cal.ev.map(e => e.n), ['Datei']); assert.equal(S.cal.abo, undefined);
 });
+test('Gym-Besuche: Ankunft und Ende, einer pro Tag, Eingetragenes und Abgelehntes fragt nicht mehr', async () => {
+  const { visits } = await import('../js/data.js'), H = 36e5, noon = new Date(); noon.setHours(12, 0, 0, 0); const t = +noon - 864e5, day = new Date(t).toLocaleDateString('sv');
+  const S = clean({ visits: [{ id: 'a', at: t }, { id: 'b', at: t + 6e4 }, { id: 'c', at: t + 1.5 * H, out: 1 }, { id: 'd', at: t - 48 * H, out: 1 }, { at: 5 }, null] });
+  assert.equal(S.visits.length, 4); const v = visits(S); assert.equal(v.length, 1); assert.deepEqual([v[0].d, v[0].at, v[0].min, v[0].ids], [day, t, 90, ['a', 'b', 'c']]);
+  assert.equal(visits({ ...S, log: [{ id: 'x', d: day, t: 'k', min: 60, sets: [] }] }).length, 0);
+  assert.equal(visits({ ...S, log: [{ id: 'x', d: day, t: 'f', min: 60, sets: [] }] }).length, 1);
+  assert.equal(visits({ ...S, del: { a: 1, b: 1, c: 1 } }).length, 0); assert.equal(visits({ ...S, del: { a: -1, b: -1, c: -1 } }).length, 1);
+});
+test('Gym-Besuche: Abgleich liest die Meldungen, fremde und alte zählen nicht, ein Fehler löscht nichts', async () => {
+  const { cloudSync, visitUrl } = await import('../js/cloud.js'), realFetch = globalThis.fetch, store = { 'fit.gh': JSON.stringify({ repo: 'a/b', token: 't' }) }, oldLs = globalThis.localStorage;
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: { getItem: k => store[k] ?? null, setItem: (k, v) => { store[k] = v; }, removeItem: k => { delete store[k]; } } });
+  const at = n => new Date(Date.now() - n * 864e5).toISOString().slice(0, 19) + 'Z', fill = Array.from({ length: 100 }, (_, i) => ({ id: i, body: 'Gym', created_at: at(200) })); let broken = false;
+  globalThis.fetch = async (u, o) => {
+    if (o.method === 'PUT') return Response.json({});
+    if (/\/commits\?/.test(u)) return Response.json([{ sha: 'abc' }]);
+    if (/\/comments\?/.test(u)) return broken ? new Response('', { status: 500 }) : Response.json(/page=1$/.test(u) ? fill : [{ id: 900, body: 'Gym\n', created_at: at(1) }, { id: 901, body: 'gym ende', created_at: at(.95) }, { id: 902, body: 'Super Sache', created_at: at(1) }]);
+    return Response.json([]);
+  };
+  try {
+    assert.equal(await visitUrl(), 'https://api.github.com/repos/a/b/commits/abc/comments');
+    const M = await cloudSync(clean({})); assert.deepEqual(M.visits.map(v => [v.id, v.out]), [['gh900', undefined], ['gh901', 1]]);
+    broken = true; assert.equal((await cloudSync(M)).visits.length, 2);
+  } finally { globalThis.fetch = realFetch; Object.defineProperty(globalThis, 'localStorage', { configurable: true, writable: true, value: oldLs }); }
+});
+test('Körperwerte: eigene Messung geht vor, Gelöschtes bleibt auf beiden Geräten weg', async () => {
+  const { merge } = await import('../js/cloud.js'), { hist } = await import('../js/data.js'), d = '2026-12-20';
+  const A = clean({ google: { days: { [d]: { weight: 97, steps: 5 } }, at: 1 }, own: { days: { [d]: { weight: 96.4, fat: 15.2 } }, at: 10 }, set: { unit: { muscle: '%', x: 'Liter' } } });
+  assert.deepEqual(merged(A)[d], { weight: 96.4, steps: 5, fat: 15.2 }); assert.deepEqual(A.set.unit, { muscle: '%' });
+  const B = { ...structuredClone(A), own: { days: { [d]: { weight: null, fat: null } }, workouts: [], at: 20 } };
+  for (const M of [merge(A, B), merge(B, A)]) { assert.deepEqual(merged(M)[d], { weight: 97, steps: 5 }); assert.deepEqual(hist(merged(M), 'fat'), []); }
+});
