@@ -87,7 +87,9 @@ export async function recentPulse(hours = 3) {
 }
 const sum = v => Object.values(v || {}).reduce((a, x) => a + (n(x) || 0), 0);
 
+// Workouts werden immer 30 Tage zurück geladen, damit auch später Gelöschtes auffällt.
 export async function sync(from, to) {
+  const back = add(to, -30) < from ? add(to, -30) : from;
   const days = {}, workouts = [], failed = [], put = (d, o) => { if (d && d >= from && d <= to) days[d] = { ...days[d], ...o }; };
   const roll = (name, type, key, k, f) => [name, async () => { for (const p of await rollup(type, from, to)) if (p[key]) put(day(p.civilStartTime), { [k]: f(p[key]) }); }];
   const daily = (name, type, key, k, field, f = r1) => [name, async () => { for (const p of await list(type, 'date', from, 1000)) { const v = n(p[key]?.[field]); if (v != null) put(day(p[key].date), { [k]: f(v) }); } }];
@@ -104,9 +106,9 @@ export async function sync(from, to) {
     ['Gewicht', async () => { for (const p of await list('weight', 'sample_time.civil_time', from + 'T00:00:00', 1000)) { const w = p.weight, t = w?.sampleTime; if (n(w?.weightGrams)) put(day(t?.civilTime) || t?.physicalTime?.slice(0, 10), { weight: r1(w.weightGrams / 1000) }); } }],
     // reconcile führt doppelte Nächte und Workouts aus mehreren Quellen zusammen
     ['Schlaf', async () => { for (const p of await list('sleep', 'interval.civil_end_time', from + 'T00:00:00', 25, ':reconcile')) { const s = sleepOf(p); if (s && s.v.asleep > (days[s.d]?.sleep?.asleep || 0)) put(s.d, { sleep: s.v }); } }],
-    ['Workouts', async () => { for (const p of await list('exercise', 'interval.civil_start_time', from + 'T00:00:00', 25, ':reconcile')) { const w = workoutOf(p); if (w && w.d >= from && w.d <= to) workouts.push(w); } }]];
+    ['Workouts', async () => { for (const p of await list('exercise', 'interval.civil_start_time', back + 'T00:00:00', 25, ':reconcile')) { const w = workoutOf(p); if (w && w.d >= back && w.d <= to) workouts.push(w); } }]];
   const res = await Promise.allSettled(jobs.map(j => j[1]()));
   res.forEach((r, i) => { if (r.status === 'rejected') { console.warn(jobs[i][0], r.reason); failed.push(jobs[i][0]); } });
   if (failed.length === jobs.length) throw res[0].reason;
-  return { days, workouts, failed };
+  return { days, workouts, failed, back };
 }

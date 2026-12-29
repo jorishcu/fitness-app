@@ -39,7 +39,8 @@ export function merge(a, b) {
   const del = { ...a.del }, log = new Map(), u = x => x.u || 0;
   for (const k in b.del) if (Math.abs(b.del[k]) > Math.abs(del[k] || 0)) del[k] = b.del[k];
   for (const x of [...a.log, ...b.log]) if (!log.has(x.id) || u(x) > u(log.get(x.id))) log.set(x.id, x);
-  const src = (p, q) => { const [o, n] = (q.at || 0) > (p.at || 0) ? [p, q] : [q, p], days = { ...o.days }; for (const d in n.days) days[d] = { ...days[d], ...n.days[d] }; return { days, workouts: [...new Map([...o.workouts, ...n.workouts].map(w => [w.id, w])).values()], at: n.at }; };
+  const src = (p, q) => { const [o, n] = (q.at || 0) > (p.at || 0) ? [p, q] : [q, p], days = { ...o.days }; for (const d in n.days) days[d] = { ...days[d], ...n.days[d] }; const gone = { ...p.gone }; for (const k in q.gone) if (Math.abs(q.gone[k]) > Math.abs(gone[k] || 0)) gone[k] = q.gone[k];
+    return { days, workouts: [...new Map([...o.workouts, ...n.workouts].map(w => [w.id, w])).values()].filter(w => !(gone[w.id] > 0)), at: n.at, ...(Object.keys(gone).length && { gone }) }; };
   return { set: u(b.set) > u(a.set) ? b.set : a.set, log: [...log.values()].filter(x => !(del[x.id] > 0 && del[x.id] >= u(x))), del, seen: a.seen > b.seen ? a.seen : b.seen, cal: (b.cal.at || 0) > (a.cal.at || 0) ? b.cal : a.cal, google: src(a.google, b.google), apple: src(a.apple, b.apple), own: src(a.own, b.own), visits: [...new Map([...a.visits, ...b.visits].map(v => [v.id, v])).values()] };
 }
 // Feste Reihenfolge, sonst sähen gleiche Stände verschieden aus und die Geräte würden endlos hin und her schreiben.

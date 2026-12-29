@@ -44,7 +44,7 @@ function lay(dir, view, nodes, scroll) {
 export function place(i, first) { cur = i; if (first) { X.v = X.t = i; paint(); } else if (!hold && !swipe?.on) { X.t = i; wake(); } }
 
 function pick(i) {
-  if (i === cur) return scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' });
+  if (i === cur) return api.again() || scrollTo({ top: 0, behavior: calm() ? 'auto' : 'smooth' });
   const d = Math.sign(i - cur); clear(); api.show(i); enter(d);
 }
 export const enter = d => { if (!calm()) $('main').animate([{ opacity: 0, translate: d * 32 + 'px 0' }, { opacity: 1, translate: '0 0' }], { duration: 300, easing: 'cubic-bezier(.2,.8,.2,1)' }); };

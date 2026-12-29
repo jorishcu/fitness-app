@@ -194,3 +194,12 @@ test('Körperwerte: eigene Messung geht vor, Gelöschtes bleibt auf beiden Gerä
   const B = { ...structuredClone(A), own: { days: { [d]: { weight: null, fat: null } }, workouts: [], at: 20 } };
   for (const M of [merge(A, B), merge(B, A)]) { assert.deepEqual(merged(M)[d], { weight: 97, steps: 5 }); assert.deepEqual(hist(merged(M), 'fat'), []); }
 });
+test('Google: gelöschte Trainings verschwinden auf allen Geräten, wieder aufgetauchte kommen zurück', async () => {
+  const { takeWorkouts } = await import('../js/data.js'), { merge } = await import('../js/cloud.js'), w = (id, d, min = 60) => ({ id, d, min, type: 'STRENGTH_TRAINING', start: +new Date(d + 'T12:00') + min });
+  const t = new Date().toLocaleDateString('sv'), A = clean({ google: { at: 1, workouts: [w('alt', add(t, -60)), w('weg', add(t, -1), 30), w('da', add(t, -1))] } }), B = structuredClone(A);
+  A.google = { ...takeWorkouts(A.google, [w('da', add(t, -1)), w('neu', t)], add(t, -30), t), at: 2 };
+  const ids = S => S.google.workouts.map(x => x.id).sort().join(); assert.equal(ids(A), 'alt,da,neu');
+  for (const M of [merge(A, B), merge(B, A), merge(clean(JSON.parse(JSON.stringify(A))), { ...B, google: { ...B.google, at: 9 } })]) { assert.equal(ids(M), 'alt,da,neu'); assert.ok(!sessions(M).some(x => x.id === 'weg')); }
+  A.google.gone.weg -= 1000; const C = { ...A, google: { ...takeWorkouts(A.google, [w('weg', add(t, -1), 30), w('da', add(t, -1)), w('neu', t)], add(t, -30), t), at: 3 } }; assert.equal(ids(merge(A, C)), 'alt,da,neu,weg');
+  assert.equal(sessions(clean({ google: { workouts: [w('kurz', t, 12), { ...w('rad', add(t, -1), 12), type: 'BIKING' }] } })).map(x => x.id).join(), 'rad');
+});
