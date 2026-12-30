@@ -7,7 +7,8 @@ Persönliche Web-App für Training, Schlaf, Schritte und Erholung. Läuft auf Ha
 | Bereich | Was du dort findest |
 | --- | --- |
 | Heute | Kacheln aus klarem Glas, Größe und Reihenfolge frei wählbar |
-| Training | Eigener Gym-Plan, selbst gebaute Woche, Kalender mit Erkennung von Training, Spiel und Turnier, Kraftwerte, Belastung pro Woche |
+| Plan | Selbst gebaute Woche, Termine aus dem Kalender, Belastung pro Woche, letzte Einheiten |
+| Gym | Einheit wählen, Sätze mit Kilo und Wiederholungen eintragen, Fortschritt pro Übung |
 | Schlaf | Letzte Nacht mit Phasen, 14 Nächte, Schlafzeiten |
 | Verlauf | Jeder Messwert über Woche, Monat, 3 Monate oder Jahr |
 | Mehr | Übersicht mit Unterseiten: Aussehen, Ziele, Fitbit, Abgleich, Kalender, Gym-Besuche, Daten |
@@ -19,6 +20,7 @@ Im Browser des jeweiligen Geräts. Wer den Abgleich einschaltet, speichert zusä
 ## Aufbau
 
 - `js/plan.js`: eigener Gym-Plan, eigene Woche und Hinweise zum Tag
+- `js/gym.js`: Sätze, Rekorde und Fortschritt pro Übung
 - `js/google.js`: Fitbit-Daten aus der Google Health API
 - `js/cloud.js`: Abgleich zwischen Geräten, Kalender aus dem iPhone-Kurzbefehl
   - Gym-Besuche: Der Kurzbefehl schreibt „Gym“ (oder „Gym Ende“) als Commit-Kommentar ins private Daten-Repository. Die Uhrzeit kommt von GitHub, die App liest die letzten 14 Tage und fragt nach.

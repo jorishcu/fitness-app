@@ -8,10 +8,10 @@ const isDay = s => /^\d{4}-\d\d-\d\d$/.test(s);
 // Einstellungen prüfen. Alles aus der alten Saison-Logik fällt dabei weg.
 function cleanSet(raw) {
   const s = { ...structuredClone(DEF), ...(raw || {}) }, obj = v => v && typeof v === 'object' && !Array.isArray(v) ? v : {}, n = (v, a, b, d) => v >= a && v <= b ? +v : d;
-  for (const k of ['start', 'fb', 'sp', 'days', 'match', 't', 'off']) delete s[k];
+  for (const k of ['start', 'fb', 'sp', 'days', 'match', 't', 'off', 'feel']) delete s[k];
   if (!Array.isArray(s.gym)) s.gym = structuredClone(DEF.gym);
   s.gym = s.gym.filter(g => g?.id && g.n).map(g => ({ id: String(g.id), n: String(g.n), ex: (Array.isArray(g.ex) ? g.ex : []).filter(e => e?.ex).map(e => ({ ex: String(e.ex), n: n(e.n, 1, 20, 3), reps: n(e.reps, 1, 100, 10), ...(e.to > 0 && { to: +e.to }), ...(e.kg > 0 && { kg: +e.kg }) })) }));
-  const w = obj(s.week), ok = c => ['z', 'i', 'f'].includes(c) || s.gym.some(g => g.id === c); s.week = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, (Array.isArray(w[d]) ? w[d] : []).filter(ok)]));
+  const w = obj(s.week), ok = c => ['k', 'z', 'i', 'f'].includes(c) || s.gym.some(g => g.id === c); s.week = Object.fromEntries([0, 1, 2, 3, 4, 5, 6].map(d => [d, (Array.isArray(w[d]) ? w[d] : []).filter(ok)]));
   s.alt = Object.fromEntries(Object.entries(obj(s.alt)).filter(x => x[1] === '' || isDay(x[1]))); s.kinds = Object.fromEntries(Object.entries(obj(s.kinds)).filter(x => N[x[1]] || x[1] === '-')); s.zmin = n(s.zmin, 5, 300, DEF.zmin); s.unit = Object.fromEntries(Object.entries(obj(s.unit)).filter(x => ['kg', '%'].includes(x[1])));
   return s;
 }
@@ -72,7 +72,9 @@ export function sessions(S) {
   const auto = S.google.workouts.filter(w => !used.has(w.id)).map(w => ({ id: w.id, d: w.d, t: kindOf(w, S.set, cal), min: w.min, hr: w.hr, kcal: w.kcal, foc: null, sets: [], from: 'Fitbit' }))
     // Kurze Bewegung hält Fitbit gern für Krafttraining, deshalb zählt das erst ab 20 Minuten
     .filter(x => x.t && x.min >= (x.t === 'k' ? 20 : 10) && !S.log.some(y => y.d === x.d && one(y.t) === one(x.t)));
-  return [...S.log, ...auto];
+  // am: Dauer nur geschätzt. Hat Fitbit das Training aufgezeichnet, gilt dessen Dauer.
+  const log = S.log.map(x => { if (!x.am) return x; const w = S.google.workouts.filter(w => w.d === x.d && w.min >= 20 && kindOf(w, S.set, cal) === 'k').sort((a, b) => b.min - a.min)[0]; return w ? { ...x, min: w.min, hr: w.hr } : x; });
+  return [...log, ...auto];
 }
 
 // Gym-Besuche, die das iPhone gemeldet hat und zu denen noch keine Einheit eingetragen ist. Einer pro Tag, der neueste zuerst.
