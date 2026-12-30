@@ -12,17 +12,19 @@ const g = await import('../js/google.js');
 const wk = (o = {}) => ({ ...structuredClone(DEF), week: { 0: [], 1: ['g1', 'z'], 2: ['f'], 3: ['g2'], 4: [], 5: ['g1'], 6: [] }, ...o }), names = R => Object.fromEntries(Object.entries(R.P).filter(x => x[1].length).map(([d, l]) => [d.slice(8), l.map(x => x.foc || x.t).join()]));
 test('Woche: eigener Plan, Kalender geht vor, Verschieben und Auslassen', () => {
   const cal = [{ id: 'a', d: '2026-12-29', s: 1110, min: 90, n: 'Training', t: 'f' }, { id: 'b', d: '2027-01-02', s: 600, min: 120, n: 'Cup', t: 't' }, { id: 'c', d: '2026-12-30', s: 900, min: 60, n: 'Gym', t: 'k' }];
-  const R = plan('2026-12-28', wk(), [], cal); assert.deepEqual(names(R), { 28: 'Unterkörper,z', 29: 'f', 30: 'Oberkörper', '01': 'Unterkörper', '02': 't' });
+  const R = plan('2026-12-28', wk(), [], cal); assert.deepEqual(names(R), { 28: 'k,z', 29: 'f', 30: 'k', '01': 'k', '02': 't' });
   assert.equal(R.P['2026-12-29'].length, 1); assert.equal(R.P['2026-12-30'][0].at, 900); assert.deepEqual(R.t, { k: 3, i: 0, f: 2, z: 45 });
-  const V = plan('2026-12-28', wk({ alt: { '2026-12-28|g1': '2026-12-31', '2026-12-28|z': '' } }), [], []); assert.deepEqual(names(V), { 29: 'f', 30: 'Oberkörper', 31: 'Unterkörper', '01': 'Unterkörper' }); assert.equal(V.t.z, 0);
+  const V = plan('2026-12-28', wk({ alt: { '2026-12-28|g1': '2026-12-31', '2026-12-28|z': '' } }), [], []); assert.deepEqual(names(V), { 29: 'f', 30: 'k', 31: 'k', '01': 'k' }); assert.equal(V.t.z, 0);
 });
-test('Woche: Erledigtes verschwindet, nachgeholtes auch, Verpasstes staut sich nicht', () => {
+test('Woche: Erledigtes verschwindet, Verpasstes staut sich nicht', () => {
   const x = (d, t, foc = null, min = 60) => ({ id: d + t, d, t, foc, min, sets: [] });
-  const R = plan('2026-12-30', wk(), [x('2026-12-28', 'z'), x('2026-12-29', 'k', 'Unterkörper')], []); assert.deepEqual(names(R), { 30: 'Oberkörper', '01': 'Unterkörper' }); assert.deepEqual([R.c.k, R.t.k, R.c.z, R.t.z], [1, 3, 60, 60]);
-  assert.deepEqual(names(plan('2026-12-30', wk(), [], [])), { 30: 'Oberkörper', '01': 'Unterkörper' });
+  const R = plan('2026-12-30', wk(), [x('2026-12-28', 'z'), x('2026-12-29', 'k', 'Unterkörper')], []); assert.deepEqual(names(R), { 30: 'k', '01': 'k' }); assert.deepEqual([R.c.k, R.t.k, R.c.z, R.t.z], [1, 3, 60, 60]);
+  assert.deepEqual(names(plan('2026-12-30', wk(), [], [])), { 30: 'k', '01': 'k' });
+  // Egal ob Push oder Pull: Was am geplanten Tag trainiert wurde, hakt „Gym“ ab. „k“ und alte Einheiten bedeuten dasselbe.
+  assert.deepEqual(names(plan('2026-12-30', wk({ week: { 0: [], 1: [], 2: [], 3: ['k'], 4: ['g2'], 5: [], 6: [] } }), [x('2026-12-30', 'k', 'Pull')], [])), { 31: 'k' });
 });
 test('Hinweise: vor einem Spiel keine schweren Beine', () => {
-  const cal = [{ id: 'b', d: '2026-12-29', s: 600, min: 90, n: 'Spiel', t: 's' }], S = wk(), t = '2026-12-28', w = why(t, S, [], cal, 1, plan(t, S, [], cal), 'du'); assert.match(w[0], /^Morgen ist Spiel\. Lass schwere Beinübungen/);
+  const cal = [{ id: 'b', d: '2026-12-29', s: 600, min: 90, n: 'Spiel', t: 's' }], S = wk(), t = '2026-12-28', w = why(t, S, [], cal, 1, plan(t, S, [], cal)); assert.match(w[0], /^Morgen ist Spiel\. Lass schwere Beinübungen/);
 });
 test('Gym-Plan aus Text: Schreibweisen, Überschriften, Umbenennen behält den Platz', () => {
   const g = readGym('Push:\n1. Bankdrücken 4x8-10 62,5 kg\n- Dips 3 Sätze à 12 Wdh.\n4 × 6 Schulterdrücken\nPlank\n\nBeine\nKniebeuge 5x5 @ 100kg\nBeinpresse 45° 3x12', DEF.gym);
@@ -191,4 +193,18 @@ test('Google: gelöschte Trainings verschwinden auf allen Geräten, wieder aufge
   for (const M of [merge(A, B), merge(B, A), merge(clean(JSON.parse(JSON.stringify(A))), { ...B, google: { ...B.google, at: 9 } })]) { assert.equal(ids(M), 'alt,da,neu'); assert.ok(!sessions(M).some(x => x.id === 'weg')); }
   A.google.gone.weg -= 1000; const C = { ...A, google: { ...takeWorkouts(A.google, [w('weg', add(t, -1), 30), w('da', add(t, -1)), w('neu', t)], add(t, -30), t), at: 3 } }; assert.equal(ids(merge(A, C)), 'alt,da,neu,weg');
   assert.equal(sessions(clean({ google: { workouts: [w('kurz', t, 12), { ...w('rad', add(t, -1), 12), type: 'BIKING' }] } })).map(x => x.id).join(), 'rad');
+});
+const gym = await import('../js/gym.js');
+test('Gym: Sätze, Rekorde und Unterschiede, alte und neue Einträge gemischt', () => {
+  const x = (id, d, sets, foc = 'Push') => ({ id, d, t: 'k', foc, sets }), s = (ex, kg, reps, n = 1) => ({ ex, kg, reps, n });
+  const log = [x('b', '2026-12-30', [s('butterfly', 82, 9), s('Butterfly ', 84, 6), s('Bauch', 0, 12)]), x('a', '2026-12-28', [s('Butterfly', 82, 8, 2), s('Bauch', 0, 10)]), x('c', '2027-01-02', [s('Butterfly', 82, 10)]), { id: 'f', d: '2027-01-01', t: 'f', sets: [] }];
+  const h = gym.history(log, 'Butterfly'); assert.deepEqual(h.map(q => [q.id, q.top.kg, q.top.reps, q.rec]), [['a', 82, 8, false], ['b', 84, 6, true], ['c', 82, 10, false]]);
+  assert.equal(gym.showSets(h[0].sets), '82 kg × 8, 8'); assert.equal(gym.showSets(h[1].sets), '82 kg × 9, 84 kg × 6'); assert.equal(gym.showSets(gym.history(log, 'Bauch')[1].sets), '12 Wdh.');
+  assert.deepEqual([gym.delta(h[0].top, h[1].top), gym.delta(h[0].top, h[2].top), gym.delta(h[1].top, h[0].top).t, gym.delta(h[0].top, h[0].top).t], [{ n: 1, t: '+2 kg' }, { n: 1, t: '+2 Wdh.' }, '−2 kg', 'gleich']);
+  assert.equal(gym.moved(log[1]), 1312); assert.deepEqual(gym.exOfLog(log[0]), ['butterfly', 'Bauch']); assert.deepEqual(['82,5', ' 40 ', '', 'x', '-3'].map(gym.parse), [82.5, 40, null, null, null]);
+});
+test('Gym: geschätzte Dauer übernimmt die von Fitbit, eine eigene bleibt', () => {
+  const w = { id: 'g1', d: '2026-12-28', type: 'STRENGTH_TRAINING', min: 106, hr: 102, start: 1 }, e = { id: 'x', d: '2026-12-28', t: 'k', foc: 'Push', min: 70, sets: [] };
+  assert.deepEqual(sessions(clean({ log: [{ ...e, am: 1 }], google: { workouts: [w] } })).map(q => [q.id, q.min, q.hr]), [['x', 106, 102]]); assert.equal(sessions(clean({ log: [e], google: { workouts: [w] } }))[0].min, 70); assert.equal(sessions(clean({ log: [{ ...e, am: 1 }] }))[0].min, 70);
+  assert.equal('feel' in clean({ set: { feel: { d: 'x', v: 2 } } }).set, false);
 });
