@@ -4,7 +4,6 @@ import { load, save, clean, merged, sessions, takeWorkouts, visits, readiness, v
 import { chart, spark, night, clock, esc, STG } from './charts.js';
 import { login, takeLogin, token, forget, sync, home, recentPulse } from './google.js';
 import { canLive, known, recall, start, search, resume, stop, zoneOf, perMinute, ZONES } from './pulse.js';
-import { readApple } from './apple.js';
 import { link, unlink, connect, cloudSync, merge, saveFeed, visitUrl, fetchVisits } from './cloud.js';
 import { SIZES, TILES, layout } from './tiles.js';
 import { enableDrag, dragging, slide } from './drag.js';
@@ -13,7 +12,7 @@ import { TINTS, look, paintLook, enableGlass, place, enter } from './glass.js';
 
 const $ = q => document.querySelector(q), now = () => iso(new Date());
 let S = load(), isDemo = false, view = 'heute', metric = 'steps', range = 30, sel = null, exSel = null, busy = '', edit = null, t0, tc, syncing = false, editing = false;
-const VERSION = '29.12.2026, Nr. 12';
+const VERSION = '30.12.2026, Nr. 13';
 const hm = m => m == null ? '' : Math.round(m) < 60 ? Math.round(m) + ' min' : Math.floor(Math.round(m) / 60) + ' h ' + String(Math.round(m) % 60).padStart(2, '0'), de = (v, n = 0) => v.toLocaleString('de-DE', { maximumFractionDigits: n });
 const M = {
   steps: ['Schritte', 'var(--a)', v => de(v), 'bar'], sleep: ['Schlaf', 'var(--s)', hm, 'bar'], rhr: ['Ruhepuls', 'var(--h)', v => de(v) + ' bpm', 'line'], hrv: ['HRV', 'var(--h)', v => de(v) + ' ms', 'line'],
@@ -174,7 +173,7 @@ const themeSeg = () => `<fieldset class="seg"><legend>Hell oder dunkel</legend>$
 const looks = () => { const { c, a } = look(S.set); return `${themeSeg()}<fieldset class="seg dots"><legend>Tönung: <output>${TINTS[c]}</output></legend>${Object.entries(TINTS).map(([k, n]) => `<label><input type="radio" name="tint" value="${k}" ${k === c ? 'checked' : ''}><span data-tint="${k}"><b class="vh">${n}</b></span></label>`).join('')}</fieldset><label class="range"><b>Glas</b><input type="range" name="glass" min="0" max="100" value="${a}"><span aria-hidden="true"><i>Klar</i><i>Getönt</i></span></label>`; };
 function heute(c) {
   const T = layout(S.set.tiles), on = T.filter(x => x.on), off = T.filter(x => !x.on), has = Object.keys(c.D).length;
-  const state = busy || (S.google.at ? 'Fitbit ' + agoTxt(S.google.at) : S.apple.at ? 'Apple Health ' + agoTxt(S.apple.at) : '');
+  const state = busy || (S.google.at ? 'Fitbit ' + agoTxt(S.google.at) : '');
   return `<header class="top"><div><h1>Heute</h1><p>${dt(c.t).toLocaleDateString('de-DE', { weekday: 'long', day: 'numeric', month: 'long' })}${state ? `<span class="state">${state}</span>` : ''}</p></div><div class="act">${S.set.client && !isDemo && !editing && !busy ? '<button class="ico" data-a="sync" aria-label="Fitbit aktualisieren"><svg viewBox="0 0 24 24"><path d="M19.5 12a7.500 7.500 0 1 1-2.200-5.300L19.500 9M19.500 4v5h-5"/></svg></button>' : ''}${editing ? '' : '<button data-a="edittiles">Anpassen</button>'}</div></header>
   ${editing ? '<p class="hint">Halte eine Kachel gedrückt und zieh sie an ihren Platz. Tippe sie an, um die Größe zu ändern.</p>' : ''}
   ${editing ? '' : visitCard()}
@@ -294,7 +293,7 @@ function verlauf(c) {
 /* ---------- Mehr ---------- */
 /* Übersicht mit Unterseiten, wie in den iPhone-Einstellungen */
 let sub = null, slideBack = false;
-const PAGES = { look: 'Aussehen', goals: 'Ziele', fitbit: 'Fitbit', sync: 'Abgleich', cal: 'Kalender', apple: 'Apple Health', data: 'Daten und Sicherung' };
+const PAGES = { look: 'Aussehen', goals: 'Ziele', fitbit: 'Fitbit', sync: 'Abgleich', cal: 'Kalender', data: 'Daten und Sicherung' };
 const CHEV = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>', lastVisit = () => S.visits.reduce((a, v) => v.at > (a?.at || 0) ? v : a, null);
 function mehr(c) {
   if (sub) return `<header class="top sub"><button class="ico" data-a="up" aria-label="Zurück"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button><h1>${PAGES[sub]}</h1></header>${PAGE[sub](c)}`;
@@ -302,7 +301,7 @@ function mehr(c) {
   const row = (id, t, x, act = 'sub') => `<li><button data-a="${act}" data-v="${id}"><span><b>${t}</b><small>${x}</small></span>${CHEV}</button></li>`;
   return `<header class="top"><h1>Mehr</h1></header>
   <section><ul class="menu">${row('look', 'Aussehen', `${{ light: 'Hell', dark: 'Dunkel' }[s.theme] || 'Automatisch'}, ${TINTS[k.c]}`)}${row('goals', 'Ziele', `${hm(s.sleep).replace(' h 00', ' h')} Schlaf, ${de(s.steps)} Schritte`)}</ul></section>
-  <section><ul class="menu">${row('fitbit', 'Fitbit', S.google.at ? `Geladen ${agoTxt(S.google.at)}` : 'Nicht verbunden')}${row('sync', 'Abgleich', link() ? 'Handy und iPad verbunden' : none)}${row('cal', 'Kalender', S.cal.err ? 'Link lädt nicht' : S.cal.ev.length ? `${n} kommende Sporttermine` : none)}${row('gym', 'Gym-Besuche', v ? `Letzte Meldung ${when(iso(new Date(v.at)))}` : 'Vom iPhone erkennen lassen', 'visit')}${row('apple', 'Apple Health', S.apple.at ? `Eingelesen ${agoTxt(S.apple.at)}` : none)}</ul></section>
+  <section><ul class="menu">${row('fitbit', 'Fitbit', S.google.at ? `Geladen ${agoTxt(S.google.at)}` : 'Nicht verbunden')}${row('sync', 'Abgleich', link() ? 'Handy und iPad verbunden' : none)}${row('cal', 'Kalender', S.cal.err ? 'Link lädt nicht' : S.cal.ev.length ? `${n} kommende Sporttermine` : none)}${row('gym', 'Gym-Besuche', v ? `Letzte Meldung ${when(iso(new Date(v.at)))}` : 'Vom iPhone erkennen lassen', 'visit')}</ul></section>
   <section><ul class="menu">${row('data', 'Daten und Sicherung', `Version ${VERSION}`)}</ul></section>`;
 }
 const PAGE = {
@@ -314,8 +313,6 @@ const PAGE = {
     <details><summary>Falsch erkanntes Training</summary><p>Lösch es in der Google-Health-App und tippe hier auf „Jetzt laden“. Oder tippe unter „Training“ bei der Einheit auf „Ändern“ und dann auf „Löschen“. Krafttraining unter 20 Minuten zählt nicht, weil Fitbit das oft falsch erkennt.</p></details></section>`; },
   sync: () => { const gl = link(); return `<section>${gl ? `<p>Verbunden mit ${esc(gl.repo)}. Die App gleicht beim Öffnen und nach jeder Änderung ab.</p><div class="act"><button class="fill" data-a="cloud">Jetzt abgleichen</button><button data-a="unlink">Auf diesem Gerät beenden</button></div>` : `<p>Handy und iPad zeigen dann dasselbe. Deine Daten liegen in einem privaten Repository, das nur du sehen kannst.</p><form id="cform"><label class="fld">Repository<input name="repo" value="${esc(location.hostname.endsWith('.github.io') ? location.hostname.split('.')[0] + '/fitness-daten' : '')}" pattern="[\\w.\\-]+/[\\w.\\-]+" autocapitalize="off" spellcheck="false" required></label><label class="fld">Schlüssel<input name="token" type="password" autocomplete="off" placeholder="github_pat_…" required></label><button class="fill">Abgleich starten</button></form><details><summary>So richtest du es ein</summary><ol><li>Leg ein <a href="https://github.com/new?name=fitness-daten&visibility=private&description=Private+Daten+der+Fitness-App" target="_blank" rel="noopener">neues Repository</a> an, Name „fitness-daten“, Sichtbarkeit „Private“.</li><li>Erstelle einen <a href="https://github.com/settings/personal-access-tokens/new?name=Fitness-App&description=Abgleich+der+Fitness-App&contents=write&expires_in=365" target="_blank" rel="noopener">Schlüssel</a>. Wähle bei „Repository access“ nur dieses eine Repository. Bei „Contents“ muss „Read and write“ stehen.</li><li>Kopier den Schlüssel (er beginnt mit github_pat_) und füg ihn unten ein. GitHub zeigt ihn nur einmal, also sicher ihn gleich in „Passwörter“.</li><li>Auf dem iPad machst du nur noch diesen letzten Schritt: denselben Schlüssel einfügen.</li></ol></details>`}</section>`; },
   cal: calPage,
-  apple: () => { const gl = link(); return `<section><p>${busy || (S.apple.at ? `Eingelesen ${agoTxt(S.apple.at)}, Tage mit Werten: ${Object.keys(S.apple.days).length}. ` : 'Lies deinen Export aus Apple Health ein. ') + 'Die Datei verlässt dein Gerät nicht.'}</p><label class="file"><input type="file" data-c="apple" accept=".zip,.xml"><span>Export auswählen</span></label>
-    <details><summary>So bekommst du den Export</summary><ol><li>Öffne auf dem iPhone die App Health und tippe oben rechts auf dein Profilbild.</li><li>Tippe ganz unten auf „Alle Gesundheitsdaten exportieren“ und sichere die Datei in „Dateien“.</li><li>Wähle hier die Datei Export.zip.</li></ol><p class="mut">Schaltest du in der Google-Health-App die Verbindung zu Apple Health ein, sind auch deine Fitbit-Werte dabei, außer HRV.</p></details><details><summary>Automatisch mit einem Kurzbefehl</summary>${gl ? `<ol><li>Öffne auf dem iPhone „Kurzbefehle“ und tippe auf +.</li><li>Füge die Aktion „Health-Messungen suchen“ hinzu. Typ: Schritte. Filter: Startdatum ist in den letzten 7 Tagen. Gruppieren nach: Tag. Fehlende ausfüllen: aus.</li><li>Füge die Aktion „Text“ hinzu, mit drei Zeilen:<br>1. das Wort <code>Schritte</code><br>2. die Variable „Health-Messungen“, darin „Startdatum“ wählen, Datumsformat ISO 8601<br>3. noch mal die Variable „Health-Messungen“, darin „Wert“ wählen</li><li>Füge die Aktion „Base64-codieren“ hinzu. Zeilenumbrüche: keine.</li><li>Füge die Aktion „Inhalte von URL abrufen“ hinzu und setz diese Adresse ein. Ersetz DATUM durch die Variable „Aktuelles Datum“ im eigenen Format <code>yyyy-MM-dd-HHmmss</code>.<br><code>https://api.github.com/repos/${esc(gl.repo)}/contents/apple/DATUM.txt</code></li><li>Klapp die Aktion auf. Methode: PUT. Neuer Header: <code>Authorization</code>, als Wert dein kopierter Schlüssel.</li><li>Haupttext: JSON, zwei Textfelder. <code>message</code> bekommt das Wort Health, <code>content</code> das Ergebnis von „Base64-codieren“.</li><li>Starte ihn einmal und erlaub alle Zugriffe. Öffne dann diese App: Die Schritte sollten auftauchen.</li><li>Unter „Automation“ kannst du ihn täglich starten lassen. Das iPhone muss dabei entsperrt sein.</li></ol><div class="act"><button class="fill" data-a="key">Schlüssel kopieren</button><button data-a="url">Adresse kopieren</button></div><p class="mut">Für <code>Gewicht</code> und <code>Ruhepuls</code> machst du dasselbe noch mal und hängst im Text je drei Zeilen an.</p>` : '<p>Richte zuerst den Abgleich ein. Der Kurzbefehl legt deine Werte dort ab.</p>'}</details></section>`; },
   data: () => `<section><p>${link() ? 'Alles liegt auf diesem Gerät und in deinem privaten Repository.' : 'Alles liegt nur in diesem Browser. Mit einer Sicherung nimmst du es auf ein anderes Gerät mit.'}</p><div class="act"><button data-a="backup">Sicherung speichern</button><label class="file"><input type="file" data-c="restore" accept=".json"><span>Sicherung laden</span></label><button data-a="demo">Mit Beispieldaten ansehen</button><button data-a="wipe">Auf diesem Gerät löschen</button></div><p class="mut">Version ${VERSION}</p></section>` };
 
 /* ---------- Eintragen ---------- */
@@ -346,11 +343,6 @@ async function loadGoogle() {
     put(s => { for (const d in r.days) s.google.days[d] = { ...s.google.days[d], ...r.days[d] }; if (!r.failed.includes('Workouts')) s.google = takeWorkouts(s.google, r.workouts, r.back, to); if (!r.failed.length) s.google.at = Date.now(); });
     say(r.failed.length ? `Nicht geladen: ${r.failed.join(', ')}. Hast du bei Google alle drei Häkchen gesetzt?` : Object.keys(r.days).length ? 'Fitbit-Daten geladen.' : 'Verbunden, aber Google hat noch keine Werte. Öffne die Google-Health-App und synchronisiere dein Fitbit.');
   } catch (e) { busy = ''; draw(); say(e.status === 401 ? 'Die Anmeldung ist abgelaufen. Tippe noch mal auf Aktualisieren.' : e.status ? 'Google hat abgelehnt: ' + e.message : 'Keine Verbindung zu Google. Prüf dein Internet und versuch es noch mal.'); }
-}
-async function loadApple(file) {
-  busy = 'Lese Export …'; draw();
-  try { const r = await readApple(file, n => { document.querySelectorAll('.sync span').forEach(e => e.textContent = `Lese Export … ${n} MB`); }); busy = ''; put(s => s.apple = { ...r, at: Date.now() }); say(`Apple Health eingelesen, Tage mit Werten: ${Object.keys(r.days).length}.`); }
-  catch (e) { busy = ''; draw(); say(e.message); }
 }
 const leaveDemo = () => { isDemo = false; clearInterval(demoBeat); P.live = []; P.state = 'aus'; S = load(); draw(); };
 const real = () => { if (isDemo) { say('In den Beispieldaten geht das nicht. Tippe oben auf Beenden.'); return false; } return true; };
@@ -402,7 +394,6 @@ document.addEventListener('change', async e => {
   else if (t.name === 'feel') setS(s => s.feel = { d: now(), v: +t.value });
   else if (t.name === 'range') { range = +t.value; draw(); }
   else if (c === 'ex') { exSel = t.value; draw(); }
-  else if (c === 'apple' && f && real()) loadApple(f);
   else if (c === 'restore' && f && real()) { const old = S; try { const j = JSON.parse(await f.text()); if (!j.set || !j.log) throw 0; S = clean(j); VIEWS.forEach(v => V[v](ctx())); put(() => {}); say('Sicherung geladen.', () => put(() => S = old)); } catch { S = old; draw(); say('Diese Datei ist keine Sicherung aus dieser App.'); } }
   else if (t.form?.id === 'lform' && t.name === 't') { gym(); if (!edit) t.form.min.value = MIN[t.value]; }
   else if (t.form?.id === 'lform' && t.name === 'foc' && !edit) $('#sets').innerHTML = suggest(t.value);

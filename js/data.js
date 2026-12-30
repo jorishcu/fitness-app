@@ -2,7 +2,7 @@ import { DEF, N, add, ball, iso } from './plan.js';
 import { cleanCal, sport } from './calendar.js';
 
 const KEY = 'fit.v1';
-export const empty = () => ({ set: structuredClone(DEF), log: [], del: {}, seen: '', visits: [], own: { days: {}, workouts: [], at: null }, cal: { ev: [], at: null }, google: { days: {}, workouts: [], at: null }, apple: { days: {}, workouts: [], at: null } });
+export const empty = () => ({ set: structuredClone(DEF), log: [], del: {}, seen: '', visits: [], own: { days: {}, workouts: [], at: null }, cal: { ev: [], at: null }, google: { days: {}, workouts: [], at: null } });
 const isDay = s => /^\d{4}-\d\d-\d\d$/.test(s);
 
 // Einstellungen prüfen. Alles aus der alten Saison-Logik fällt dabei weg.
@@ -25,7 +25,7 @@ export function clean(raw) {
     log: (Array.isArray(raw?.log) ? raw.log : []).filter(x => x?.id && isDay(x.d) && N[x.t]).map(x => ({ ...x, min: +x.min || 0, sets: Array.isArray(x.sets) ? x.sets : [] })),
     seen: String(raw?.seen || ''), own: src(raw?.own),
     visits: (Array.isArray(raw?.visits) ? raw.visits : []).filter(v => v?.id && v.at > 0).map(v => ({ id: String(v.id), at: +v.at, ...(v.out && { out: 1 }) })),
-    del: Object.fromEntries([...(Array.isArray(raw?.hidden) ? raw.hidden : []).map(id => [id, 1]), ...Object.entries(raw?.del || {}).filter(x => Number.isFinite(x[1]))]), google: src(raw?.google), apple: src(raw?.apple) };
+    del: Object.fromEntries([...(Array.isArray(raw?.hidden) ? raw.hidden : []).map(id => [id, 1]), ...Object.entries(raw?.del || {}).filter(x => Number.isFinite(x[1]))]), google: src(raw?.google) };
 }
 export function load() {
   const s = localStorage.getItem(KEY);
@@ -36,17 +36,17 @@ export const KEEP = 14 * 864e5;
 export function prune(S) {
   // Der minutengenaue Schlafverlauf wird nur für die letzten zwei Wochen angezeigt.
   const old = add(iso(new Date()), -14);
-  for (const s of [S.google, S.apple]) for (const d in s.days) if (d < old && s.days[d].sleep?.seg) delete s.days[d].sleep.seg;
+  for (const d in S.google.days) if (d < old && S.google.days[d].sleep?.seg) delete S.google.days[d].sleep.seg;
   if (S.google.gone) for (const k in S.google.gone) if (Math.abs(S.google.gone[k]) < Date.now() - 120 * 864e5) delete S.google.gone[k];
   S.cal.ev = S.cal.ev.filter(e => e.d >= add(old, -14)); S.visits = S.visits.filter(v => v.at > Date.now() - KEEP);
   return S;
 }
 export const save = S => localStorage.setItem(KEY, JSON.stringify(prune(S)));
 
-// Selbst Eingetragenes gewinnt vor Fitbit, Apple füllt Lücken. null heißt: eigener Wert gelöscht.
+// Selbst Eingetragenes gewinnt vor Fitbit. null heißt: eigener Wert gelöscht.
 export function merged(S) {
   const o = {};
-  for (const s of [S.apple, S.google]) for (const d in s.days) o[d] = { ...o[d], ...s.days[d] };
+  for (const d in S.google.days) o[d] = { ...S.google.days[d] };
   for (const d in S.own.days) for (const k in S.own.days[d]) if (S.own.days[d][k] != null) (o[d] ??= {})[k] = S.own.days[d][k];
   return o;
 }
@@ -69,9 +69,7 @@ export function takeWorkouts(G, list, from, to) {
 // Eigene Einträge plus aufgezeichnete Workouts, ohne Doppelte.
 export function sessions(S) {
   const cal = sport(S), one = t => ball(t) ? 'f' : t, used = new Set([...Object.keys(S.del).filter(k => S.del[k] > 0), ...S.log.map(x => x.wid).filter(Boolean)]);
-  const near = (a, b) => Math.abs(a.start - b.start) < 10 * 6e4;
-  const rec = [...S.google.workouts.map(w => ({ ...w, from: 'Fitbit' })), ...S.apple.workouts.filter(a => !S.google.workouts.some(g => near(a, g))).map(w => ({ ...w, from: 'Apple' }))];
-  const auto = rec.filter(w => !used.has(w.id)).map(w => ({ id: w.id, d: w.d, t: kindOf(w, S.set, cal), min: w.min, hr: w.hr, kcal: w.kcal, foc: null, sets: [], from: w.from }))
+  const auto = S.google.workouts.filter(w => !used.has(w.id)).map(w => ({ id: w.id, d: w.d, t: kindOf(w, S.set, cal), min: w.min, hr: w.hr, kcal: w.kcal, foc: null, sets: [], from: 'Fitbit' }))
     // Kurze Bewegung hält Fitbit gern für Krafttraining, deshalb zählt das erst ab 20 Minuten
     .filter(x => x.t && x.min >= (x.t === 'k' ? 20 : 10) && !S.log.some(y => y.d === x.d && one(y.t) === one(x.t)));
   return [...S.log, ...auto];
