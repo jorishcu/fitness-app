@@ -7,7 +7,6 @@ const { plan, why, readGym, gymText, DEF, add } = await import('../js/plan.js');
 const { kind, readIcs, readCal, mergeCal } = await import('../js/calendar.js');
 if (!globalThis.document) globalThis.document = {};
 const { sessions, readiness, clean, merged } = await import('../js/data.js');
-const { readApple } = await import('../js/apple.js');
 const g = await import('../js/google.js');
 
 const wk = (o = {}) => ({ ...structuredClone(DEF), week: { 0: [], 1: ['g1', 'z'], 2: ['f'], 3: ['g2'], 4: [], 5: ['g1'], 6: [] }, ...o }), names = R => Object.fromEntries(Object.entries(R.P).filter(x => x[1].length).map(([d, l]) => [d.slice(8), l.map(x => x.foc || x.t).join()]));
@@ -58,13 +57,6 @@ test('Alte Daten: Saison fällt weg, Einträge bleiben, Fitbit-Fußball wird mit
   assert.deepEqual(['fb', 'sp', 'days', 'match', 't', 'off'].filter(k => k in S.set), []); assert.equal(S.set.hf, 201); assert.deepEqual(S.set.week[1], ['g1']); assert.equal(S.set.gym.length, 2); assert.equal(sessions(S)[0].foc, 'Oberkörper'); assert.equal(sessions(S)[1].t, 'f');
   S.cal.ev = [{ id: 'a', d: '2026-12-19', s: 600, m: 120, n: 'Testspiel', c: '' }]; assert.equal(sessions(S)[1].t, 's');
 });
-test('Apple-Export: Schritte nicht doppelt, Nickerchen ersetzt Nacht nicht', async () => {
-  const f = new File([readFileSync(new URL('./Export.zip', import.meta.url))], 'Export.zip'), { days, workouts } = await readApple(f), d = days['2026-12-20'];
-  assert.equal(d.steps, 6100); assert.equal(d.weight, 90.7); assert.equal(d.spo2, 96);
-  assert.deepEqual([d.sleep.asleep, d.sleep.deep, d.sleep.rem, d.sleep.awake, d.sleep.bed, d.sleep.up], [420, 60, 240, 10, -60, 370]);
-  assert.deepEqual([workouts[0].type, workouts[0].min, workouts[0].hr], ['Soccer', 89, 151]);
-  await assert.rejects(readApple(new File(['abc'], 'x.zip')), /Export\.zip/);
-});
 test('Google: Antworten lesen, Teilausfall melden', async () => {
   globalThis.localStorage = { getItem: () => JSON.stringify({ t: 'x', exp: Date.now() + 1e6 }), removeItem() {} };
   const date = { year: 2026, month: 12, day: 20 }, calls = [];
@@ -81,7 +73,7 @@ test('Google: Antworten lesen, Teilausfall melden', async () => {
   const r = await g.sync('2026-12-01', '2026-12-20'), d = r.days['2026-12-20'];
   assert.deepEqual([d.steps, d.azm, d.rhr, d.sleep.asleep, d.sleep.bed, d.sleep.up, d.sleep.seg[0]], [8430, 31, 54, 440, -60, 420, ['deep', -60, 60]]);
   assert.deepEqual(Object.keys(r.days), ['2026-12-20']); assert.deepEqual(r.failed, ['Gewicht']); assert.equal(r.workouts[0].min, 65);
-  const S = clean({ google: r, apple: { days: {}, workouts: [{ ...r.workouts[0], id: 'a1', start: r.workouts[0].start + 6e4 }] } });
+  const S = clean({ google: r });
   assert.equal(sessions(S).length, 1);
   assert.equal(sessions(clean({ ...S, log: [{ id: '1', d: '2026-12-20', t: 'k', min: 70 }] })).length, 1);
 });
@@ -92,15 +84,12 @@ test('Erholung: schlechte HRV und hoher Puls heißt Pause', () => {
   assert.equal(readiness({ ...days, '2026-12-22': { hrv: 40, rhr: 60, sleep: { asleep: 450 } } }, '2026-12-22').v, 0);
 });
 test('Kaputte Sicherung wird bereinigt', () => { const S = clean({ log: [{ id: 'x', d: 'morgen', t: 'k' }, null], google: { days: { foo: {} } } }); assert.equal(S.log.length, 0); assert.deepEqual(merged(S), {}); });
-const { merge, canon, readShortcut } = await import('../js/cloud.js');
+const { merge, canon } = await import('../js/cloud.js');
 test('Abgleich: neuere Fassung gewinnt, Gelöschtes bleibt weg, Wiederhergestelltes kommt zurück', () => {
   const x = (id, u, min = 60) => ({ id, d: '2026-12-20', t: 'k', min, u }), a = clean({ log: [x('1', 5, 50), x('2', 1), x('4', 30)], del: { 4: -30 }, set: { u: 2, steps: 1 } }), b = clean({ log: [x('1', 9, 70), x('3', 1)], del: { 2: 10, 4: 20 }, set: { u: 3, steps: 2 } });
   const m = merge(a, b), l = Object.fromEntries(m.log.map(y => [y.id, y.min]));
   assert.deepEqual(l, { 1: 70, 3: 60, 4: 60 }); assert.equal(m.set.steps, 2);
   assert.equal(canon(m), canon(merge(b, a))); assert.equal(canon(m), canon(clean(JSON.parse(canon(m)))));
-});
-test('Kurzbefehl: ISO- und deutsche Datumsformate, deutsche Zahlen', () => {
-  assert.deepEqual(readShortcut('Schritte\n2026-12-21T00:00:00+01:00\n2026-12-22T00:00:00+01:00\n8.430\n5209\nGewicht\n21. Dez. 2026 um 08:10\n88,3 kg\nRuhepuls\n22.12.2026, 00:00\n\n'), { '2026-12-21': { steps: 8430, weight: 88.3 }, '2026-12-22': { steps: 5209 } });
 });
 const { layout, TILES } = await import('../js/tiles.js');
 test('Kacheln: Startanordnung, neue Kacheln erscheinen ausgeblendet, Unfug fliegt raus', () => {
@@ -144,7 +133,7 @@ test('Abgleich: Kalender aus dem Kurzbefehl landet in der App, ein kaputter häl
   const files = { '2026-12-28-080000.txt': 'Kalender\nquatsch\nEnde\nquatsch\nTitel\nTraining', '2026-12-28-090000.txt': `Kalender\n${d}T18:30:00+01:00\n${d}T19:00:00+01:00\nEnde\n${d}T20:00:00+01:00\n${d}T20:00:00+01:00\nTitel\nTraining\nMannschaftsbesprechung`, '2026-12-28-100000.txt': 'Schritte\n2026-12-27\n8123' };
   globalThis.localStorage = { getItem: () => JSON.stringify({ repo: 'a/b', token: 'x' }) };
   globalThis.fetch = async (u, o) => { const p = u.split('/contents')[1]; if (o.method === 'PUT') { put.push(p); return { ok: true, json: async () => ({}) }; } const v = p === '/' ? [{ name: 'apple', type: 'dir' }] : p === '/apple' ? Object.keys(files).map(name => ({ name })) : files[p.slice(7)]; return { ok: true, json: async () => v, text: async () => v }; };
-  const M = await cloudSync(empty()); assert.deepEqual(M.cal.ev.map(e => [e.d, e.n]), [[d, 'Training'], [d, 'Mannschaftsbesprechung']]); assert.equal(M.apple.days['2026-12-27'].steps, 8123); assert.equal(M.seen, '2026-12-28-100000.txt'); assert.equal(put.length, 1);
+  const M = await cloudSync(empty()); assert.deepEqual(M.cal.ev.map(e => [e.d, e.n]), [[d, 'Training'], [d, 'Mannschaftsbesprechung']]); assert.equal(M.seen, '2026-12-28-100000.txt'); assert.equal(put.length, 1);
 });
 test('Abo-Link: wird abgelegt, gelesen, bei Änderung ersetzt, Fehler gemeldet, Beenden räumt auf', async () => {
   const { cloudSync, saveFeed } = await import('../js/cloud.js'), { empty } = await import('../js/data.js'), { iso } = await import('../js/plan.js'), d = add(iso(new Date()), 2).replaceAll('-', '');
