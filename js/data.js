@@ -102,7 +102,7 @@ export const RECMIN = 3, RECSAFE = 7, RECGOOD = 75, RECMID = 40;
 const lim = v => Math.round(Math.max(0, Math.min(100, v))), id = x => x;
 const median = a => { const b = [...a].sort((x, y) => x - y), i = b.length >> 1; return b.length % 2 ? b[i] : (b[i - 1] + b[i]) / 2; };
 // Mitte und Streuung, die einzelne Ausreißer nicht verschieben können (Median und MAD). Die Streuung ist gedeckelt, sonst würde bei sehr unruhigen Wochen alles als normal gelten.
-const usual = (a, sd) => { const m = median(a); return { m, sd: Math.min(2 * sd, Math.max(sd, 1.4826 * median(a.map(v => Math.abs(v - m))))) }; };
+const usual = (a, sd) => { const m = median(a); return { m, sd: Math.min(1.5 * sd, Math.max(sd, 1.4826 * median(a.map(v => Math.abs(v - m))))) }; };
 export function recovery(days, d, goal = 480) {
   const y = add(d, -1), body = Object.keys(REC).filter(k => k !== 'sleep'), now = k => val(days[d], k), f = [];
   const nights = Array.from({ length: 28 }, (_, i) => add(y, i - 27)).filter(n => val(days[n], 'hrv') != null || val(days[n], 'rhr') != null), of = (k, l) => l.map(n => val(days[n], k)).filter(v => v != null).map(REC[k].f || id);
@@ -110,9 +110,11 @@ export function recovery(days, d, goal = 480) {
   // Bleibt der Körper länger so, wandert die Mitte mit, und die Nächte zählen wieder.
   // Mehrere Runden, weil sehr schlechte Nächte sonst die Streuung aufblähen und die etwas weniger schlechten verdecken.
   const out = new Set();
+  // Es zählt auch, wenn mehrere Werte zugleich etwas schlechter sind, ohne dass einer allein auffällt.
   for (let size = -1; size !== out.size;) {
-    size = out.size; const rest = nights.filter(n => !out.has(n));
-    for (const k of body) { const a = of(k, rest), r = REC[k]; if (a.length < RECMIN) continue; const u = usual(a, r.sd); for (const n of rest) { const v = val(days[n], k); if (v != null && ((r.f || id)(v) - u.m) * r.w > 2.5 * u.sd) out.add(n); } }
+    size = out.size; const rest = nights.filter(n => !out.has(n)), off = {};
+    for (const k of body) { const a = of(k, rest), r = REC[k]; if (a.length < RECMIN) continue; const u = usual(a, r.sd); for (const n of rest) { const v = val(days[n], k); if (v != null) (off[n] ||= []).push(((r.f || id)(v) - u.m) * r.w / u.sd); } }
+    for (const n in off) if (Math.max(...off[n], off[n].reduce((a, z) => a + z, 0) / Math.sqrt(off[n].length)) > 2.5) out.add(n);
   }
   let good = nights.filter(n => !out.has(n)); if (good.length < Math.max(2, nights.length * .4)) { good = nights; out.clear(); }
   for (const k in REC) {
