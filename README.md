@@ -27,7 +27,7 @@ Im Browser des jeweiligen Geräts. Wer den Abgleich einschaltet, speichert zusä
 - `js/glass.js`: schwebende Glas-Leiste, Wischen zwischen den Bereichen, Tönung und Dichte des Glases
 - `js/calendar.js`: Kalender-Dateien (.ics) und Kurzbefehl lesen, erkennen, was Sport ist
 - `js/pulse.js`: Live-Puls per Bluetooth. Auf iPhone und iPad braucht Safari dafür die kostenlose Erweiterung [beacio](https://apps.apple.com/app/id6761301368)
-- `js/data.js`: Speicher, Zusammenführen der Quellen, Erholungsregel
+- `js/data.js`: Speicher, Zusammenführen der Quellen, Erholungswert (`recovery`)
 - `js/drag.js`: Kacheln halten, ziehen und Platz machen lassen
 - `js/tiles.js`: welche Kacheln es gibt und ihre Startanordnung
 - `js/charts.js`, `js/app.js`, `app.css`: Oberfläche

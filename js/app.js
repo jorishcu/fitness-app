@@ -1,7 +1,7 @@
 import { WD, WL, N, MIN, iso, dt, add, wd, mon, fmt, plan, lab, why, cls, load as strain, hard, readGym, gymText } from './plan.js';
 import { same, setsOf, exOfLog, top, history as past, show as showSet, showSets, delta, moved, parse } from './gym.js';
 import { events, sport, keyOf, readCal, mergeCal } from './calendar.js';
-import { load, save, clean, merged, sessions, takeWorkouts, visits, readiness, val, span, hist, mean, e1rm } from './data.js';
+import { load, save, clean, merged, sessions, takeWorkouts, visits, recovery, RECMIN, RECSAFE, val, span, hist, mean, e1rm } from './data.js';
 import { chart, spark, night, clock, esc, STG } from './charts.js';
 import { login, takeLogin, token, forget, sync, home, recentPulse } from './google.js';
 import { canLive, known, recall, start, search, resume, stop, zoneOf, perMinute, ZONES } from './pulse.js';
@@ -13,12 +13,12 @@ import { TINTS, look, paintLook, enableGlass, place, enter } from './glass.js';
 
 const $ = q => document.querySelector(q), now = () => iso(new Date());
 let S = load(), isDemo = false, view = 'heute', metric = 'steps', range = 30, sel = null, busy = '', edit = null, t0, tc, syncing = false, editing = false;
-const VERSION = '30.12.2026, Nr. 14';
+const VERSION = '31.12.2026, Nr. 15';
 const hm = m => m == null ? '' : Math.round(m) < 60 ? Math.round(m) + ' min' : Math.floor(Math.round(m) / 60) + ' h ' + String(Math.round(m) % 60).padStart(2, '0'), de = (v, n = 0) => v.toLocaleString('de-DE', { maximumFractionDigits: n });
 const M = {
   steps: ['Schritte', 'var(--a)', v => de(v), 'bar'], sleep: ['Schlaf', 'var(--s)', hm, 'bar'], rhr: ['Ruhepuls', 'var(--h)', v => de(v) + ' bpm', 'line'], hrv: ['HRV', 'var(--h)', v => de(v) + ' ms', 'line'],
   azm: ['Aktivzonen', 'var(--a)', v => de(v) + ' min', 'bar'], kcal: ['Aktive Kalorien', 'var(--a)', v => de(v) + ' kcal', 'bar'], km: ['Strecke', 'var(--a)', v => de(v, 1) + ' km', 'bar'], weight: ['Gewicht', 'var(--ink)', v => de(v, 1) + ' kg', 'line'],
-  vo2: ['VO2max', 'var(--h)', v => de(v, 1), 'line'], spo2: ['Sauerstoff', 'var(--h)', v => de(v, 1) + ' %', 'line'], resp: ['Atemfrequenz', 'var(--h)', v => de(v, 1) + '/min', 'line'],
+  vo2: ['VO2max', 'var(--h)', v => de(v, 1), 'line'], spo2: ['Sauerstoff', 'var(--h)', v => de(v, 1) + ' %', 'line'], resp: ['Atemfrequenz', 'var(--h)', v => de(v, 1) + '/min', 'line'], temp: ['Hauttemperatur', 'var(--h)', v => de(v, 1) + ' °C', 'line'],
   fat: ['Körperfett', 'var(--a)', v => de(v, 1) + ' %', 'line'], ...Object.fromEntries([['muscle', 'Muskeln'], ['water', 'Wasser'], ['bone', 'Knochen']].map(([k, n]) => [k, [n, 'var(--h)', v => `${de(v, 1)} ${unit(k)}`, 'line']])) };
 // Körperwerte vom Body Analyzer: erlaubter Bereich und Einheit. Manche Geräte zeigen Prozent, manche Kilogramm.
 const BODY = { weight: [30, 300], fat: [2, 70], muscle: [5, 200], water: [5, 200], bone: [.5, 30] }, UNIT = { muscle: 'kg', water: '%', bone: 'kg' }, unit = k => S.set.unit?.[k] || UNIT[k];
@@ -45,14 +45,14 @@ const names = () => S.set.gym.map(g => g.n);
 const how = x => x.t === 'k' ? [] : x.t === 'z' ? [pulse(.6, .7), 'Rad, Crosstrainer, Laufband mit Steigung oder locker laufen', 'Du kannst dabei noch in ganzen Sätzen reden'] : x.t === 'i' ? ['8 min locker einlaufen', '4 × 4 min hart, dazwischen 3 min locker', pulse(.85, .95) + ' in den harten Minuten', '5 min auslaufen'] : x.t === 'f' ? [] : ['Danach locker auslaufen, gut essen und schlafen'];
 const oclock = s => !s ? '' : `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} Uhr`;
 function ctx() {
-  const t = now(), D = merged(S), L = sessions(S), r = readiness(D, t), C = sport(S);
+  const t = now(), D = merged(S), L = sessions(S), r = recovery(D, t, S.set.sleep), C = sport(S);
   return { t, D, L, C, r, v: r.v ?? 1, R: plan(t, S.set, L, C) };
 }
 const agoTxt = ms => { const m = Math.round((Date.now() - ms) / 6e4); return m < 1 ? 'gerade eben' : m < 60 ? `vor ${m} min` : m < 1440 ? `vor ${Math.round(m / 60)} h` : 'am ' + fmt(iso(new Date(ms))); };
 const RING = { k: 'Gym', z: 'Ausdauer', i: 'Ausdauer', f: 'Fußball', s: 'Fußball', t: 'Fußball' }, INFO = {
   steps: 'Alle Schritte des Tages.', sleep: 'Zeit, die du wirklich geschlafen hast, ohne Wachphasen.', rhr: 'Herzschläge pro Minute in völliger Ruhe. Bei guter Ausdauer sinkt er über Monate. Liegt er plötzlich 3 oder mehr über deinem Schnitt, bist du oft müde oder wirst krank.',
   hrv: 'Herzfrequenzvariabilität: wie stark die Abstände zwischen deinen Herzschlägen schwanken, im Schlaf gemessen. Liegt sie über deinem Schnitt, bist du meist gut erholt. Vergleich sie nur mit dir selbst.',
-  azm: 'Minuten mit deutlich erhöhtem Puls. Anstrengende Minuten zählen doppelt.', kcal: 'Kalorien, die du durch Bewegung verbraucht hast.', km: 'Zurückgelegte Strecke.', weight: 'Dein eingetragenes oder gewogenes Gewicht.', vo2: 'Geschätzte Ausdauer: wie viel Sauerstoff dein Körper bei voller Belastung nutzen kann. Ändert sich nur langsam.', spo2: 'Sauerstoffsättigung im Blut, im Schlaf gemessen.', resp: 'Atemzüge pro Minute im Schlaf.',
+  azm: 'Minuten mit deutlich erhöhtem Puls. Anstrengende Minuten zählen doppelt.', kcal: 'Kalorien, die du durch Bewegung verbraucht hast.', km: 'Zurückgelegte Strecke.', weight: 'Dein eingetragenes oder gewogenes Gewicht.', vo2: 'Geschätzte Ausdauer: wie viel Sauerstoff dein Körper bei voller Belastung nutzen kann. Ändert sich nur langsam.', spo2: 'Sauerstoffsättigung im Blut, im Schlaf gemessen.', resp: 'Atemzüge pro Minute im Schlaf. Der Wert bleibt meist sehr gleich. Steigt er deutlich, steckt oft Anstrengung, Alkohol oder ein Infekt dahinter.', temp: 'Temperatur deiner Haut am Handgelenk im Schlaf. Das ist nicht deine Körpertemperatur. Ein warmes Zimmer oder eine dicke Decke verändern sie auch, achte deshalb auf mehrere Nächte.',
   fat: 'Anteil von Fett an deinem Gewicht. Trinken, Essen und Training verändern die Messung. Miss deshalb immer zur gleichen Tageszeit und achte auf den Trend.', muscle: 'Muskelmasse aus deiner Messung. Kleine Sprünge von Mal zu Mal sind normal.', water: 'Wasser in deinem Körper. Der Wert hängt stark davon ab, wie viel du vorher getrunken hast.', bone: 'Geschätzte Knochenmasse. Sie ändert sich kaum.' };
 const soft = s => esc(s).replace(/(Unter|Ober|Ganz)körper/, '$1&shy;körper').replace('Fußballtraining', 'Fußball&shy;training');
 
@@ -104,6 +104,27 @@ function pulseSheet() {
   paintPulse(); if (!$('#sheet').open) $('#sheet').showModal();
 }
 
+/* Erholung: ein Wert aus der letzten Nacht, dahinter ein Fenster mit allem, was hineinspielt */
+const RB = [[65, 'gut', 'Gut erholt', 'Heute kannst du dich richtig fordern.'], [30, 'mid', 'Mittel erholt', 'Normales Training passt, übertreib es nicht.'], [0, 'low', 'Wenig erholt', 'Heute lieber locker bewegen oder Pause machen.']], band = s => RB.find(x => s >= x[0]);
+const rbar = s => `<div class="rb" role="img" aria-label="${s} von 100"><i style="left:${s}%"></i></div>`;
+// Vor dem Aufstehen gibt es für heute noch nichts, dann gilt der Wert von gestern
+const recNow = c => { if (c.r.score != null) return { d: c.t, r: c.r }; const d = add(c.t, -1), r = recovery(c.D, d, S.set.sleep); return r.score == null ? null : { d, r }; };
+const recLeft = c => { const n = Math.max(1, RECMIN + 1 - Math.max(...['hrv', 'rhr'].map(k => span(c.D, k, c.t, 28).filter(v => v != null).length))); return `Trag dein Fitbit noch ${n === 1 ? 'eine Nacht' : n + ' Nächte'}`; };
+const recDays = (c, n) => Array.from({ length: n }, (_, i) => recovery(c.D, add(c.t, i - n + 1), S.set.sleep).score);
+function recSheet() {
+  const c = ctx(), q = recNow(c), head = '<header><h2>Erholung</h2><button data-a="close">Schließen</button></header>';
+  if (!q) return modal('erh', `<div class="sheet">${head}<p>${recLeft(c)} im Schlaf und tippe morgens auf Aktualisieren. Dann kennt die App deinen Schnitt und zeigt dir hier, wie erholt du bist.</p></div>`);
+  const { d, r } = q, b = band(r.score), days = Array.from({ length: 14 }, (_, i) => add(c.t, i - 13)), v = recDays(c, 14), ox = val(c.D[d], 'spo2'), yes = c.L.filter(x => x.d === add(d, -1));
+  const sub = f => f.k === 'sleep' ? `Ziel ${hm(S.set.sleep)}` : `Schnitt ${M[f.k][2](f.m)}`;
+  modal('erh', `<div class="sheet">${head}
+  <div class="now"><p>${d === c.t ? 'Letzte Nacht' : 'Stand gestern'}</p><strong>${r.score}<small>%</small></strong><p class="lbl">${b[2]}</p>${rbar(r.score)}<p>${b[3]}</p></div>
+  ${r.n < RECSAFE ? `<p class="mut">Noch vorläufig: Die App kennt erst ${r.n} Nächte vor dieser. Ab ${RECSAFE} wird der Wert verlässlicher.</p>` : ''}
+  <section><h2>Was hineinspielt</h2><div class="facs">${r.f.map(f => `<details><summary><span><b>${M[f.k][0]}</b><small>${sub(f)}</small></span><span class="fv"><b>${M[f.k][2](f.x)}</b><span class="fb ${band(f.s)[1]}" role="img" aria-label="${f.s} von 100"><i style="width:${Math.max(6, f.s)}%"></i></span></span></summary><p>${INFO[f.k]}</p><div class="act"><button data-a="recgo" data-v="${f.k}">Verlauf ansehen</button></div></details>`).join('')}</div></section>
+  ${ox != null || yes.length ? `<section><h2>Zählt nicht mit</h2><dl class="ctx">${ox != null ? `<div><dt>Sauerstoff</dt><dd>${M.spo2[2](ox)}</dd></div>` : ''}${yes.length ? `<div><dt>Training davor</dt><dd>${yes.map(x => `${esc(lab(x))}, ${x.min}&nbsp;min`).join('<br>')}</dd></div>` : ''}</dl><p class="mut">Sauerstoff schwankt am Handgelenk zu stark. Hartes Training steckt schon in Puls und HRV.</p></section>` : ''}
+  <section>${chart({ title: 'Letzte 14 Tage', x: days.map(x => WD[wd(x)]), series: [{ c: 'var(--hi)', v }], fmt: x => de(x) + ' %', tips: days.map((x, i) => `${WD[wd(x)]}, ${fmt(x)}: ${v[i] == null ? 'keine Daten' : v[i] + ' %, ' + band(v[i])[2].toLowerCase()}`) })}</section>
+  <details><summary>So wird gerechnet</summary><p>Die App vergleicht deine letzte Nacht mit deinen eigenen 28 Tagen davor. HRV zählt 35 %, Schlaf 30 %, Ruhepuls 20 %, Atemfrequenz 10 % und Hauttemperatur 5 %. Fehlt ein Wert, zählen die anderen mehr. Weicht etwas sehr stark ab, gibt es zusätzlich Abzug.</p><p class="mut">Google Health hat einen eigenen Wert, gibt ihn aber nicht an andere Apps weiter. Er kann deshalb anders ausfallen. Der Wert ist eine Orientierung und keine medizinische Aussage. Fühlst du dich krank, mach Pause, egal was hier steht.</p></details></div>`);
+}
+
 function week(c) {
   const { R, D, t, L } = c, W = R.W, sum = d => [...L.filter(x => x.d === d), ...R.P[d]].reduce((a, x) => a + strain(x), 0), top = Math.max(600, ...W.map(sum)), s = sel && W.includes(sel) ? sel : t;
   const say1 = d => { const a = [...L.filter(x => x.d === d).map(x => `${lab(x)} geschafft`), ...R.P[d].map(x => `${lab(x)} geplant`)], z = val(D[d], 'sleep'); return `<b>${WL[wd(d)]}:</b> ${esc(a.length ? a.join(', ') : d < t ? 'kein Training' : 'frei')}${z ? `, ${hm(z)} Schlaf` : ''}`; };
@@ -113,6 +134,11 @@ function week(c) {
 function face(k, s, c) {
   const { t, R, D, L } = c;
   if (k === 'puls') return [`<h2>Puls<small data-p="src" class="${P.state === 'live' ? 'live' : ''}">${pulseSrc()}</small></h2>${s === 'flach' ? '' : line(pulseVals(60), 'data-p="line"')}<strong>${HEART}<span data-p="bpm">${pulseNow()?.[1] ?? '–'}</span></strong>${s === 'gross' ? '<p data-p="zone"></p>' : ''}`, 'puls'];
+  if (k === 'erholung') {
+    const q = recNow(c); if (!q) return [`<h2>Erholung</h2><p class="none">${recLeft(c)}</p>`, 'rec'];
+    const s0 = q.r.score, b = band(s0), h = `<h2>Erholung${q.d === t ? '' : '<small>gestern</small>'}${s === 'flach' ? `<small>${b[2]}</small>` : ''}</h2>`, z = `<strong>${s0}<small>%</small></strong>`;
+    return [s === 'flach' ? h + rbar(s0) + z : s === 'klein' ? h + `<div class="rt"><p>${b[2]}</p>${rbar(s0)}</div>` + z : s === 'breit' ? h + z + `<div class="rt"><p>${b[2]}</p>${rbar(s0)}</div>` : h + z + `<div class="rt"><p>${b[2]}. ${b[3]}</p>${rbar(s0)}</div>` + bars(recDays(c, 14), 100), 'rec'];
+  }
   if (BODY[k]) {
     const [n, , f] = M[k], h = hist(D, k), l = h.at(-1); if (!l) return [`<h2>${n}</h2><p class="none">Noch keine Messung</p>`, 'body'];
     return [`<h2>${n}${l[0] === t ? '' : `<small>${l[0] === add(t, -1) ? 'gestern' : dt(l[0]).toLocaleDateString('de-DE', { day: 'numeric', month: 'numeric' })}</small>`}</h2>${s === 'flach' ? '' : line(h.slice(s === 'klein' ? -8 : -16).map(x => x[1]))}${big(f(l[1]))}${s === 'gross' && h[1] ? `<p>Davor: ${f(h.at(-2)[1])}</p>` : ''}`, 'metric', k];
@@ -271,7 +297,7 @@ function schlaf(c) {
   <div class="two"><section><h2>Phasen der Nacht</h2>${night(s)}<ul class="stg">${STG.slice().reverse().map(([k, n]) => `<li><i style="background:var(--${k})"></i>${n}<b>${hm(s[k])}</b><span>${Math.round(s[k] / tot * 100)} %</span></li>`).join('')}</ul></section>
   <section>${chart({ title: 'Letzte 14 Nächte', x, mins: true, goal: S.set.sleep, fmt: v => de(v / 60, 1) + ' h', series: STG.slice(1).reverse().map(([k, name]) => ({ name, c: `var(--${k})`, v: nights.map(n => n ? n[k] : null) })), tips: ds.map((d, i) => `${WD[wd(d)]}, ${fmt(d)}: ${nights[i] ? hm(nights[i].asleep) + ` (${nights[i].deep} min tief, ${nights[i].rem} min REM)` : 'keine Daten'}`), note: `Im Schnitt ${hm(mean(have.map(n => n.asleep)))} pro Nacht. Die gestrichelte Linie ist dein Ziel.` })}</section>
   <section><h2>Schlafzeiten</h2><div class="bed">${ds.map((d, i) => `<div><b>${x[i]}</b><p>${nights[i] ? `<i style="left:${(nights[i].bed - a) / (b - a) * 100}%;width:${(nights[i].up - nights[i].bed) / (b - a) * 100}%"></i>` : ''}</p><span>${nights[i] ? clock(nights[i].bed) + ' bis ' + clock(nights[i].up) : ''}</span></div>`).join('')}</div><p class="mut">Du schläfst meist gegen ${clock(avgBed)} ein und stehst gegen ${clock(avgUp)} auf. Deine Einschlafzeit schwankt im Schnitt um ${Math.round(sway)} min.</p></section>
-  <section><h2>Im Schlaf gemessen</h2>${rows(c, ['hrv', 'rhr', 'resp', 'spo2']) }</section></div>`;
+  <section><h2>Im Schlaf gemessen</h2>${rows(c, ['hrv', 'rhr', 'resp', 'temp', 'spo2']) }</section></div>`;
 }
 
 /* ---------- Verlauf ---------- */
@@ -422,6 +448,7 @@ const open = v => { const d = Math.sign(VIEWS.indexOf(v) - VIEWS.indexOf(view));
 // Tönung und Glas ohne Neuzeichnen sichern, damit der Regler unter dem Finger bleibt
 const setLook = f => { f(S.set); S.set.u = Date.now(); paintLook(S.set); if (!isDemo) try { save(S); } catch {} later(); };
 const A = {
+  rec: recSheet, recgo: k => { $('#sheet').close(); k === 'sleep' ? A.go('schlaf') : A.metric(k); },
   puls: pulseSheet, plurl: () => navigator.clipboard.writeText(home() + '#puls').then(() => tell('Adresse kopiert.'), () => tell('Kopieren ging nicht.')), plstop: () => { stop(true); onPulse.state('aus'); }, plreload: () => { location.hash = 'puls'; location.reload(); },
   plstart: () => { tell(''); P.live = []; start(onPulse).catch(liveError); }, plsearch: () => { tell(''); P.live = []; search(onPulse).catch(liveError); },
   today, tile: tileSheet, edittiles: () => { editing = !editing; draw(); $('.tiles').classList.add('pop'); if (editing) scrollTo(0, 0); }, show: v => slide(() => setTile(T => { const i = T.findIndex(x => x.k === v), [x] = T.splice(i, 1); x.on = true; T.splice(T.findLastIndex(y => y.on) + 1, 0, x); })),

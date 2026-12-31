@@ -41,10 +41,11 @@ function follow(now, dt) {
   const grid = d.el.parentElement, box = grid.getBoundingClientRect(), x = d.cx - d.gx - box.left, y = d.cy - d.gy - box.top;
   if (now - d.swap > 120) {
     const cols = getComputedStyle(grid).gridTemplateColumns.split(' ').length, list = all().sort((a, b) => a.style.order - b.style.order), cur = list.indexOf(d.el), rest = list.filter(e => e !== d.el);
-    const put = i => [...rest.slice(0, i), d.el, ...rest.slice(i)], cost = i => { const [a, b] = slot(put(i), box, cols); return Math.hypot(a - x, b - y) + Math.abs(i - cur) * .01; };
-    let best = cur, min = cost(cur) - 14;
-    for (let i = 0; i <= rest.length; i++) { const c = cost(i); if (c < min) { min = c; best = i; } }
-    if (best !== cur) { d.swap = now; slide(() => put(best).forEach((e, i) => e.style.order = i)); }
+    // Einfügen oder mit einer anderen tauschen: Nur so lassen sich zwei kleine Kacheln wechseln, wenn die nächste in der Reihe breit ist.
+    const swap = i => { const l = [...list]; [l[cur], l[i]] = [l[i], l[cur]]; return l; }, cost = l => { const [a, b] = slot(l, box, cols); return Math.hypot(a - x, b - y) + Math.abs(l.indexOf(d.el) - cur) * .01; };
+    let best = null, min = cost(list) - 14;
+    for (let i = 0; i <= rest.length; i++) for (const l of [[...rest.slice(0, i), d.el, ...rest.slice(i)], ...(i === cur ? [] : [swap(i)])]) { const c = cost(l); if (c < min) { min = c; best = l; } }
+    if (best) { d.swap = now; slide(() => best.forEach((e, i) => e.style.order = i)); }
   }
   // Die Kachel hängt mit etwas Gewicht am Finger und neigt sich in die Zugrichtung.
   const f = 1 - Math.exp(-dt / .035), px = d.px, py = d.py; d.px += (x - px) * f; d.py += (y - py) * f;
