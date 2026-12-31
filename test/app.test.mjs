@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 const { plan, why, readGym, gymText, DEF, add } = await import('../js/plan.js');
 const { kind, readIcs, readCal, mergeCal } = await import('../js/calendar.js');
 if (!globalThis.document) globalThis.document = {};
-const { sessions, readiness, clean, merged } = await import('../js/data.js');
+const { sessions, recovery, clean, merged } = await import('../js/data.js');
 const g = await import('../js/google.js');
 
 const wk = (o = {}) => ({ ...structuredClone(DEF), week: { 0: [], 1: ['g1', 'z'], 2: ['f'], 3: ['g2'], 4: [], 5: ['g1'], 6: [] }, ...o }), names = R => Object.fromEntries(Object.entries(R.P).filter(x => x[1].length).map(([d, l]) => [d.slice(8), l.map(x => x.foc || x.t).join()]));
@@ -67,6 +67,7 @@ test('Google: Antworten lesen, Teilausfall melden', async () => {
     if (u.includes('/steps/')) return ok({ rollupDataPoints: JSON.parse(o.body).range.end.date.day === 21 ? [{ civilStartTime: { date }, steps: { countSum: '8430' } }] : [] });
     if (u.includes('active-zone')) return ok({ rollupDataPoints: [{ civilStartTime: { date }, activeZoneMinutes: { sumInCardioHeartZone: '20', sumInFatBurnHeartZone: '11' } }] });
     if (u.includes('daily-resting')) return u.includes('filter') ? no(400) : ok({ dataPoints: [{ dailyRestingHeartRate: { date, beatsPerMinute: '54' } }, { dailyRestingHeartRate: { date: { ...date, year: 2020 }, beatsPerMinute: '70' } }] });
+    if (u.includes('sleep-temperature')) return ok({ dataPoints: [{ dailySleepTemperatureDerivations: { date, nightlyTemperatureCelsius: 33.168, baselineTemperatureCelsius: 'NaN' } }] });
     if (u.includes('/weight/')) return no(403);
     if (u.includes('/sleep/')) return ok({ dataPoints: [{ sleep: { interval: { startTime: '2026-12-19T22:00:00Z', endTime: '2026-12-20T06:00:00Z' }, stages: [{ type: 'DEEP', startTime: '2026-12-19T22:00:00Z', endTime: '2026-12-19T23:00:00Z' }], summary: { minutesAsleep: '440', stagesSummary: [{ type: 'DEEP', minutes: '60' }, { type: 'AWAKE', minutes: '40' }] } } }] });
     if (u.includes('/exercise/')) return ok({ dataPoints: [{ exercise: { interval: { startTime: '2026-12-20T17:00:00Z', endTime: '2026-12-20T18:10:00Z' }, exerciseType: 'STRENGTH_TRAINING', activeDuration: '3900s', metricsSummary: { averageHeartRateBeatsPerMinute: '118' } } }] });
@@ -74,6 +75,7 @@ test('Google: Antworten lesen, Teilausfall melden', async () => {
   };
   const r = await g.sync('2026-12-01', '2026-12-20'), d = r.days['2026-12-20'];
   assert.deepEqual([d.steps, d.azm, d.rhr, d.sleep.asleep, d.sleep.bed, d.sleep.up, d.sleep.seg[0]], [8430, 31, 54, 440, -60, 420, ['deep', -60, 60]]);
+  assert.equal(d.temp, 33.17);
   assert.deepEqual(Object.keys(r.days), ['2026-12-20']); assert.deepEqual(r.failed, ['Gewicht']); assert.equal(r.workouts[0].min, 65);
   const S = clean({ google: r });
   assert.equal(sessions(S).length, 1);
@@ -81,9 +83,18 @@ test('Google: Antworten lesen, Teilausfall melden', async () => {
 });
 test('Erholung: schlechte HRV und hoher Puls heißt Pause', () => {
   const days = {}; for (let i = 1; i < 20; i++) days[add('2026-12-22', -i)] = { hrv: 60 + i % 5, rhr: 54, sleep: { asleep: 450 } };
-  assert.equal(readiness(days, '2026-12-22').v, null);
-  assert.equal(readiness({ ...days, '2026-12-22': { hrv: 63, rhr: 54, sleep: { asleep: 450 } } }, '2026-12-22').v, 1);
-  assert.equal(readiness({ ...days, '2026-12-22': { hrv: 40, rhr: 60, sleep: { asleep: 450 } } }, '2026-12-22').v, 0);
+  assert.equal(recovery(days, '2026-12-22').v, null);
+  assert.equal(recovery({ ...days, '2026-12-22': { hrv: 63, rhr: 54, sleep: { asleep: 450 } } }, '2026-12-22').v, 1);
+  assert.equal(recovery({ ...days, '2026-12-22': { hrv: 40, rhr: 60, sleep: { asleep: 450 } } }, '2026-12-22').v, 0);
+});
+test('Erholung: vorläufig ab 3 Nächten, Randfälle und Richtung der Werte', () => {
+  const n = (hrv, rhr, asleep, resp, temp) => ({ hrv, rhr, sleep: { asleep }, resp, temp }), days = { '2026-12-25': n(60, 50, 450, 14, 33), '2026-12-26': n(58, 50, 450, 14, 33.2), '2026-12-27': n(40, 53, 360, 15, 33.1), '2026-12-28': n(56, 51, 420, 14.2, 33.2) };
+  assert.equal(recovery(days, '2026-12-27').score, null);
+  const q = x => recovery({ ...days, '2026-12-29': x }, '2026-12-29'), ok = q(n(55, 51, 480, 14.1, 33.1)), bad = q(n(32, 55, 300, 16, 34.1));
+  assert.equal(ok.v, null); assert.equal(ok.n, 4); assert.ok(ok.score >= 65 && ok.score <= 90, ok.score); assert.ok(bad.score < 30, bad.score);
+  assert.equal(q({ hrv: 55, rhr: 51 }).score, null); assert.ok(q({ rhr: 51, sleep: { asleep: 480 } }).score > 60);
+  // Langsamer atmen und kühlere Haut sind nie schlecht, mehr HRV hilft
+  assert.equal(q(n(55, 51, 480, 12, 31)).f.find(x => x.k === 'temp').s, 100); assert.ok(q(n(70, 51, 480, 14.1, 33.1)).score > ok.score);
 });
 test('Kaputte Sicherung wird bereinigt', () => { const S = clean({ log: [{ id: 'x', d: 'morgen', t: 'k' }, null], google: { days: { foo: {} } } }); assert.equal(S.log.length, 0); assert.deepEqual(merged(S), {}); });
 const { merge, canon } = await import('../js/cloud.js');
@@ -97,7 +108,7 @@ const { layout, TILES } = await import('../js/tiles.js');
 test('Kacheln: Startanordnung, neue Kacheln erscheinen ausgeblendet, Unfug fliegt raus', () => {
   assert.ok(layout(null).filter(x => x.on).length > 5);
   const T = layout([{ k: 'steps', s: 'breit', c: 'rosa', on: true }, { k: 'steps', on: true }, { k: 'x' }, { k: 'load', s: 'klein', c: '"><b>', on: true }]);
-  assert.equal(T.length, Object.keys(TILES).length); assert.equal(T.shift().k, 'puls'); assert.deepEqual(T[0], { k: 'steps', s: 'breit', c: 'rosa', on: true }); assert.deepEqual([T[1].s, T[1].c], ['gross', 'hell']); assert.equal(T.filter(x => x.on).length, 2);
+  assert.equal(T.length, Object.keys(TILES).length); assert.deepEqual([T.shift().k, T.shift().k], ['puls', 'erholung']); assert.deepEqual(T[0], { k: 'steps', s: 'breit', c: 'rosa', on: true }); assert.deepEqual([T[1].s, T[1].c], ['gross', 'hell']); assert.equal(T.filter(x => x.on).length, 2);
 });
 const { readBeat, zoneOf, perMinute } = await import('../js/pulse.js');
 test('Puls: 1 und 2 Byte, ohne Hautkontakt, Zonen, Minutenmittel', () => {
@@ -107,7 +118,7 @@ test('Puls: 1 und 2 Byte, ohne Hautkontakt, Zonen, Minutenmittel', () => {
   assert.deepEqual(perMinute([[65000, 80], [61000, 60], [125000, 90]]), [[60000, 70], [120000, 90]]);
 });
 test('Neue Puls-Kachel erscheint auch bei eigener Anordnung, bleibt aber weg, wenn man sie ausblendet', () => {
-  assert.deepEqual([layout([{ k: 'steps', on: true }])[0].k, layout([{ k: 'steps', on: true }])[0].on], ['puls', true]);
+  assert.deepEqual([layout([{ k: 'steps', on: true }, { k: 'erholung', on: false }])[0].k, layout([{ k: 'steps', on: true }])[0].on], ['puls', true]);
   assert.equal(layout([{ k: 'steps', on: true }, { k: 'puls', on: false }]).find(x => x.k === 'puls').on, false);
 });
 test('Live-Puls: gemerktes Armband braucht keine Suche, verbindet nach Abbruch neu, zählt nicht doppelt', async () => {

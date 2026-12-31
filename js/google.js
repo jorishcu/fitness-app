@@ -102,6 +102,7 @@ export async function sync(from, to) {
     daily('HRV', 'daily-heart-rate-variability', 'dailyHeartRateVariability', 'hrv', 'averageHeartRateVariabilityMilliseconds'),
     daily('Sauerstoffsättigung', 'daily-oxygen-saturation', 'dailyOxygenSaturation', 'spo2', 'averagePercentage'),
     daily('Atemfrequenz', 'daily-respiratory-rate', 'dailyRespiratoryRate', 'resp', 'breathsPerMinute'),
+    daily('Hauttemperatur', 'daily-sleep-temperature-derivations', 'dailySleepTemperatureDerivations', 'temp', 'nightlyTemperatureCelsius', v => Math.round(v * 100) / 100),
     daily('VO2max', 'daily-vo2-max', 'dailyVo2Max', 'vo2', 'vo2Max'),
     ['Gewicht', async () => { for (const p of await list('weight', 'sample_time.civil_time', from + 'T00:00:00', 1000)) { const w = p.weight, t = w?.sampleTime; if (n(w?.weightGrams)) put(day(t?.civilTime) || t?.physicalTime?.slice(0, 10), { weight: r1(w.weightGrams / 1000) }); } }],
     // reconcile führt doppelte Nächte und Workouts aus mehreren Quellen zusammen
