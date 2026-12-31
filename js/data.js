@@ -108,8 +108,12 @@ export function recovery(days, d, goal = 480) {
   const nights = Array.from({ length: 28 }, (_, i) => add(y, i - 27)).filter(n => val(days[n], 'hrv') != null || val(days[n], 'rhr') != null), of = (k, l) => l.map(n => val(days[n], k)).filter(v => v != null).map(REC[k].f || id);
   // Fällt eine Nacht bei einem Körperwert deutlich aus dem Rahmen (krank, Alkohol, kaum Schlaf), zählt sie für keinen Wert zum Normalen.
   // Bleibt der Körper länger so, wandert die Mitte mit, und die Nächte zählen wieder.
+  // Mehrere Runden, weil sehr schlechte Nächte sonst die Streuung aufblähen und die etwas weniger schlechten verdecken.
   const out = new Set();
-  for (const k of body) { const a = of(k, nights), r = REC[k]; if (a.length < RECMIN) continue; const u = usual(a, r.sd); for (const n of nights) { const v = val(days[n], k); if (v != null && ((r.f || id)(v) - u.m) * r.w > 2.5 * u.sd) out.add(n); } }
+  for (let size = -1; size !== out.size;) {
+    size = out.size; const rest = nights.filter(n => !out.has(n));
+    for (const k of body) { const a = of(k, rest), r = REC[k]; if (a.length < RECMIN) continue; const u = usual(a, r.sd); for (const n of rest) { const v = val(days[n], k); if (v != null && ((r.f || id)(v) - u.m) * r.w > 2.5 * u.sd) out.add(n); } }
+  }
   let good = nights.filter(n => !out.has(n)); if (good.length < Math.max(2, nights.length * .4)) { good = nights; out.clear(); }
   for (const k in REC) {
     const x = now(k), r = REC[k]; if (x == null) continue;
@@ -125,7 +129,7 @@ export function recovery(days, d, goal = 480) {
   // Weit aus dem Rahmen gefallene Werte sollen nicht hinter langem Schlaf verschwinden
   const low = f.filter(q => q.s < 25), score = lim(f.reduce((a, q) => a + q.s * q.g, 0) / f.reduce((a, q) => a + q.g, 0) - low.length * 8), T = { hrv: 'Deine HRV liegt deutlich unter deinem Normalwert.', rhr: 'Dein Ruhepuls ist höher als sonst.', sleep: 'Du hast zu wenig geschlafen.', resp: 'Du atmest im Schlaf schneller als sonst.', temp: 'Deine Haut war nachts wärmer als sonst.' };
   // v lenkt die Trainingshinweise, deshalb erst mit genug Nächten: 1 = hart geht, .5 = normal, 0 = Pause
-  return { score, n, f, out: [...out], v: n < RECSAFE ? null : score >= RECGOOD ? 1 : score >= RECMID ? .5 : 0, why: [`Erholung: ${score} %.`, ...f.filter(q => q.s < 50).map(q => T[q.k])] };
+  return { score, n, f, out: [...out].sort(), v: n < RECSAFE ? null : score >= RECGOOD ? 1 : score >= RECMID ? .5 : 0, why: [`Erholung: ${score} %.`, ...f.filter(q => q.s < 50).map(q => T[q.k])] };
 }
 // Geschätztes Maximum für eine Wiederholung (Epley).
 export const e1rm = x => x.kg * (x.reps > 1 ? 1 + x.reps / 30 : 1);
