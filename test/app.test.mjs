@@ -91,10 +91,20 @@ test('Erholung: vorläufig ab 3 Nächten, Randfälle und Richtung der Werte', ()
   const n = (hrv, rhr, asleep, resp, temp) => ({ hrv, rhr, sleep: { asleep }, resp, temp }), days = { '2026-12-25': n(60, 50, 450, 14, 33), '2026-12-26': n(58, 50, 450, 14, 33.2), '2026-12-27': n(40, 53, 360, 15, 33.1), '2026-12-28': n(56, 51, 420, 14.2, 33.2) };
   assert.equal(recovery(days, '2026-12-27').score, null);
   const q = x => recovery({ ...days, '2026-12-29': x }, '2026-12-29'), ok = q(n(55, 51, 480, 14.1, 33.1)), bad = q(n(32, 55, 300, 16, 34.1));
-  assert.equal(ok.v, null); assert.equal(ok.n, 4); assert.ok(ok.score >= 65 && ok.score <= 90, ok.score); assert.ok(bad.score < 30, bad.score);
+  assert.equal(ok.v, null); assert.equal(ok.n, 4); assert.ok(ok.score >= 75 && ok.score <= 95, ok.score); assert.ok(bad.score < 30, bad.score);
   assert.equal(q({ hrv: 55, rhr: 51 }).score, null); assert.ok(q({ rhr: 51, sleep: { asleep: 480 } }).score > 60);
   // Langsamer atmen und kühlere Haut sind nie schlecht, mehr HRV hilft
   assert.equal(q(n(55, 51, 480, 12, 31)).f.find(x => x.k === 'temp').s, 100); assert.ok(q(n(70, 51, 480, 14.1, 33.1)).score > ok.score);
+});
+test('Erholung: schlechte Nächte verschieben den Normalwert nicht, eine dauerhafte Änderung schon', () => {
+  const n = (hrv, rhr = 50) => ({ hrv, rhr, resp: 14, sleep: { asleep: 480 } }), D = {}, at = i => add('2027-02-01', i), get = (d, k) => recovery(D, d).f.find(x => x.k === k);
+  for (let i = 0; i < 14; i++) D[at(i)] = i % 3 === 2 ? n(30, 58) : n(70 + i % 3);
+  D[at(14)] = n(70); const good = recovery(D, at(14));
+  assert.ok(Math.abs(get(at(14), 'hrv').m - 70.5) < 1); assert.equal(get(at(14), 'rhr').m, 50); assert.equal(good.out.length, 4); assert.ok(good.score >= 80);
+  D[at(14)] = n(55); const mid = recovery(D, at(14)).score; assert.ok(mid < good.score - 10 && mid >= 40, mid);
+  D[at(14)] = n(30, 58); assert.ok(recovery(D, at(14)).score < 40);
+  for (let i = 14; i < 44; i++) D[at(i)] = n(45, 54);
+  assert.ok(Math.abs(get(at(43), 'hrv').m - 45) < 1); assert.ok(recovery(D, at(43)).score >= 80);
 });
 test('Kaputte Sicherung wird bereinigt', () => { const S = clean({ log: [{ id: 'x', d: 'morgen', t: 'k' }, null], google: { days: { foo: {} } } }); assert.equal(S.log.length, 0); assert.deepEqual(merged(S), {}); });
 const { merge, canon } = await import('../js/cloud.js');
