@@ -13,7 +13,7 @@ import { TINTS, look, paintLook, enableGlass, place, enter } from './glass.js';
 
 const $ = q => document.querySelector(q), now = () => iso(new Date());
 let S = load(), isDemo = false, view = 'heute', metric = 'steps', range = 30, sel = null, busy = '', edit = null, t0, tc, syncing = false, editing = false;
-const VERSION = '31.12.2026, Nr. 17';
+const VERSION = '31.12.2026, Nr. 18';
 const hm = m => m == null ? '' : Math.round(m) < 60 ? Math.round(m) + ' min' : Math.floor(Math.round(m) / 60) + ' h ' + String(Math.round(m) % 60).padStart(2, '0'), de = (v, n = 0) => v.toLocaleString('de-DE', { maximumFractionDigits: n });
 const M = {
   steps: ['Schritte', 'var(--a)', v => de(v), 'bar'], sleep: ['Schlaf', 'var(--s)', hm, 'bar'], rhr: ['Ruhepuls', 'var(--h)', v => de(v) + ' bpm', 'line'], hrv: ['HRV', 'var(--h)', v => de(v) + ' ms', 'line'],

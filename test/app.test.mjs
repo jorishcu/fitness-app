@@ -106,6 +106,12 @@ test('Erholung: schlechte Nächte verschieben den Normalwert nicht, eine dauerha
   // Wenige Nächte, zwei davon unterschiedlich schlecht: beide fallen heraus, die mittelmäßige bleibt
   const E = {}; [70, 71, 42, 68, 30, 60, 70].forEach((h, i) => { E[at(i)] = n(h); });
   assert.deepEqual(recovery(E, at(6)).out, [at(2), at(4)]);
+  // Auch bei nur zwei guten und zwei schlechten Nächten bleibt der Normalwert bei den guten
+  const F = {}; [[70, 50], [42, 52], [71, 50], [30, 53], [69, 50]].forEach(([h, r], i) => { F[at(i)] = n(h, r); });
+  assert.ok(recovery(F, at(4)).f[0].m > 65);
+  // Drei Werte leicht schlechter, keiner allein auffällig
+  const G = {}; for (let i = 0; i < 9; i++) G[at(i)] = n(70); G[at(3)] = { ...n(57, 53.6), resp: 15.1 };
+  assert.deepEqual(recovery(G, at(8)).out, [at(3)]);
   for (let i = 14; i < 44; i++) D[at(i)] = n(45, 54);
   assert.ok(Math.abs(get(at(43), 'hrv').m - 45) < 1); assert.ok(recovery(D, at(43)).score >= 80);
 });
